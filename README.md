@@ -49,9 +49,9 @@ Test bed is up: the V6 host runs its NCP daemon on our own IMP 40 (with IMP
 boots multiuser under the same `pdp11_imp` simh with `set imp enabled`.
 
 A `NACC 1 / NIMP 1` 2.11BSD kernel (`/usr/src/sys/NCP211`) builds and boots:
-`attaching acc0`, `netstat -i` shows `imp0`, `ifconfig imp0` works. Setting
-an address (`ifconfig imp0 10.0.0.41`) panics: “Unexpected net trap (0)”.
-See `211bsd-log.html` §8–§11.
+`attaching acc0 csr 167600`, `ifconfig imp0 10.0.0.41` and `ifconfig imp0 up`
+work, `ping 127.0.0.1` is fine; `ping 10.0.0.40` still says “Network is
+down”. See `211bsd-log.html` §8–§12.
 
 ## Next step
 

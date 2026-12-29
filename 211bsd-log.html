@@ -38,10 +38,10 @@ two simulated H316 IMPs (40 and 41) joined by a modem line, a Unix V6 host on
 IMP 40 (host 0, number 40) running its NCP daemon and telnet servers, and the
 2.11BSD disk (PiDP-11 image, patch 482) booting under the same simh with the
 ACC LH-DH/11 <code>imp</code> device. A <code>NACC 1 / NIMP 1</code> 2.11BSD
-kernel has been built and boots: <code>attaching acc0</code>, and
-<code>netstat -i</code> shows <code>imp0</code>. First <code>ifconfig imp0
-10.0.0.41</code> panics with “Unexpected net trap (0)” — the next bug to
-chase (§11).</p>
+kernel has been built and boots; <code>attaching acc0 csr 167600</code>, and
+<code>ifconfig imp0 10.0.0.41</code> and <code>ifconfig imp0 up</code> now
+work (after fixing the ACC's address, §12). <code>ping 127.0.0.1</code>
+answers; <code>ping 10.0.0.40</code> says “Network is down” — open (§12).</p>
 
 <h2>1. The decision: re-host, not port <span class="date">29 Dec 2026</span></h2>
 
@@ -364,6 +364,57 @@ does <code>mfpd/mtpd</code> for user-space fetches and stores. The core dump
 is saved by savecore as <code>core.4</code>, so adb can look at it.</p>
 
 <p>Next: find out which of those accesses faults — the next day's work.</p>
+
+
+<h2>12. The ACC at csr 0, and imp0 talks <span class="date">29 Dec 2026</span></h2>
+
+<p>The “net trap” of §11 was the ACC being addressed at zero. In
+<code>sys/sys_net.c</code> the <code>ubdinit[]</code> entry is (also in
+upstream 2.11BSD):</p>
+
+<pre>        { &amp;accdriver,   0,0, (caddr_t)0000000 },</pre>
+
+<p>and <code>netstart()</code> only checks <code>badaddr(ui-&gt;ui_addr, 2)</code>
+before attaching. Address 0 is valid kernel data, so <code>acc0</code> attached
+“at csr 0” — harmless until the first <code>ifconfig</code>, which leads to
+<code>impinit()</code> → <code>accinit()</code>: it writes <code>ocsr</code>,
+<code>iba</code>, <code>iwc</code>, <code>icsr</code> at
+<code>(struct accdevice *)0</code> — the top of the <code>netnix</code> data
+space (<code>_afswitch</code> lives at 0 there) — and reads its “status”
+back. That is the corruption that produced the supervisor bus fault.</p>
+
+<p>The ACC LH/DH sits at 0167600 (the <code>/etc/dtab</code> comment line
+says so: <code>acc ? 167600 5 accin accout</code>, “information only, actual
+configuration is done elsewhere”; the simh <code>pdp11_imp</code> device is
+at <code>IOPAGEBASE + 07600</code> = 0167600 in 16-bit terms). Fixed the
+<code>ubdinit[]</code> line to <code>(caddr_t)0167600</code>, rebuilt
+(<code>make</code> recompiles <code>sys_net.o</code>), copied
+<code>netnix</code>. Boot now says:</p>
+
+<pre>attaching acc0 csr 167600
+attaching lo0</pre>
+
+<p>Then, with the interface address and up:</p>
+
+<pre># ifconfig imp0 10.0.0.41
+# ifconfig imp0
+imp0: flags=1&lt;UP&gt;
+        inet 10.0.0.41 netmask 0xff000000
+# netstat -i
+Name  Mtu   Network     Address            Ipkts Ierrs    Opkts Oerrs  Coll
+imp0  1006  10          10.0.0.41             10     0        3     0     0
+# ping -c 1 127.0.0.1
+64 bytes from 127.0.0.1: icmp_seq=0 ttl=255 time=16.667 ms
+# ping -c 1 10.0.0.40
+ping: sendto: Network is down</pre>
+
+<p><b>Open:</b> where that ENETDOWN comes from. The only ENETDOWN sites in
+the source are the <code>if (netoff)</code> checks in
+<code>sys/uipc_syscalls.c</code> (and one in <code>if_sl.c</code>);
+<code>netoff</code> reads 0 through adb on <code>/dev/kmem</code>, and
+<code>uipc_syscalls.o</code> is in the kernel’s overlay OV3 (not in netnix).
+Nothing goes out on <code>imp0</code> during the ping (Opkts stays 3): the
+error is raised before the device.</p>
 
 </body>
 </html>
