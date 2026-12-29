@@ -416,5 +416,28 @@ the source are the <code>if (netoff)</code> checks in
 Nothing goes out on <code>imp0</code> during the ping (Opkts stays 3): the
 error is raised before the device.</p>
 
+
+<h2>13. The ENETDOWN source: imp_state stuck in IMPS_INIT <span class="date">29 Dec 2026</span></h2>
+
+<p>Debug printf in <code>impoutput()</code> showed <code>impout st 2</code> — state
+2 is <code>IMPS_INIT</code>. The ENETDOWN comes from <code>netimp/if_imp.c</code>:</p>
+
+<pre>if (imp_softc[ifp-&gt;if_unit].imp_state != IMPS_UP) {
+        error = ENETDOWN;
+        goto drop;
+}</pre>
+
+<p>The state becomes <code>IMPS_UP</code> only on an <code>IMPTYPE_NOOP</code> from the
+IMP (after <code>IMP_DROPCNT</code>=2 noops dropped, address checked).
+<code>impinit()</code> (called from <code>impioctl</code> on SIOCSIFADDR) sets
+<code>IMPS_INIT</code> and calls <code>impnoops()</code>: three NOP leaders are put on
+the interface send queue. So the NOOP handshake never completes.</p>
+
+<p>Also learned the hard way: rebuilding <code>netnix</code> changes the layout of its
+exported symbols, and <code>netbind</code> bakes those into <code>d.unix.s</code> for the
+kernel. After any rebuild you must install <b>both</b> /unix and /netnix. Otherwise the
+kernel calls stale netnix addresses (we saw a trap at pc 0o3164, inside <code>ifunit</code>),
+and, with only netnix replaced, “net panic: miobase”.</p>
+
 </body>
 </html>
