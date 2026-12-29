@@ -1,0 +1,15 @@
+# disk images — generated locally
+*.dsk
+
+# upstream clones / local downloads
+/network-unix-v6/
+/v6ncp/
+*.tar
+*.tar.gz
+
+# python
+__pycache__/
+*.pyc
+
+# logs and runtime noise
+*.log

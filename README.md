@@ -1,0 +1,42 @@
+# ncp-211bsd — NCP (ARPANET 1822) on 2.11BSD
+
+Re-hosting the Unix V6 "Network Unix" NCP stack on 2.11BSD for the PDP-11,
+so a 2.11BSD machine can sit on the ARPANET next to our V6 hosts.
+
+Companion project: [ncp-unix-v6](https://github.com/obsolescence/ncp-unix-v6)
+(the working NOSC/Illinois Unix V6 NCP stack: V6 hosts on the arpanet-zoo
+talking NCP to each other, to BBN-TENEX, ITS, TOPS-20AN and linux-ncp).
+
+**Status (29 Dec 2026):** started. Feasibility study done — see
+[docs/FEASIBILITY.md](docs/FEASIBILITY.md). Route chosen: the **re-host**
+(route B):
+
+- keep 2.11BSD's own ARPANET IMP driver chain — `if_acc` (ACC LH/DH/11) +
+  `if_imp` (1822 host-host protocol) + `if_uba`, in the supervisor-mode
+  `/netnix` image;
+- run the NCP protocol in **user space**: port the V6 `ncpd` daemon and fold
+  the non-driver half of the V6 `ncpk` kernel (connection table, buffers,
+  `/dev/net` semantics) into it;
+- the link between daemon and kernel is 2.11BSD's existing
+  **`AF_IMPLINK` `SOCK_RAW`** domain (the socket layer already hands all
+  non-IP link messages — i.e. NCP's — and all 1822 control messages to raw
+  sockets);
+- the client applications stay the V6 ones (telnet, ftp, mail …), with
+  `/dev/net/HOST` replaced by `AF_UNIX` sockets to the daemon.
+
+No prior art: no public NCP port to any V7-derived BSD exists (see the
+feasibility doc). The V6 NCP source is the specification.
+
+## Layout
+
+- `docs/FEASIBILITY.md` — the feasibility study: what 2.11BSD already has,
+  the routes considered, the risks, the memory budget, people, history.
+- (development/, work/, logs to follow as work starts)
+
+## Next step
+
+The go/no-go experiment (no NCP involved): build a 2.11BSD kernel with
+`INET YES`, `NACC 1`, `NIMP 1` (pseudo-device imp) and test it under simh
+with our patched `pdp11_imp` ACC device against the arpanet-zoo H316 IMP:
+does `acc0` attach, does a raw-socket 1822 NOOP make it round trip, and does
+`netnix` still fit in 64K of supervisor text (57344 bytes)?
