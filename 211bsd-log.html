@@ -478,5 +478,35 @@ sent nothing back.</p>
 H316_STATUS on the IMP to dump its host-interface state (ready bit) and/or enable
 DEBUG_IMP on the PDP-11 side.</p>
 
+
+<h2>16. IMP restart after host init: state IMPS_UP, 1822 message delivered, RFNM <span class="date">30 Dec 2026</span></h2>
+
+<p>Checked the ready-line patches from the last weeks of arpanet-zoo work:
+<code>patches/h316-ready.patch</code> (status repeat timer in RTC ticks) and
+<code>patches/h316-down.patch</code> (H316 sends a PFLG_FINAL, no-ready datagram when it
+lets go of a host interface) are both in the open-simh tree our H316 binary comes from.
+On the PDP-10 side patch 0010 (kx10_imp.c) drops the host ready line when the simulator
+lets go of the IMP; the new PDP-11 ISI/ANTS device (pdp11_ii.c) has send_ready()/hr_tmo.
+Our PDP-11 ACC device (pdp11_imp.c) has none of that: imp_set_host_ready() only sets
+status; the ready bit travels only with data packets.</p>
+
+<p>Then the decisive step: with imp0 configured (state INIT) we restarted the IMP
+(<code>tb.py down/up imp2</code>). The IMP program's startup sends its 3 NOOPs and a
+type 10 (interface reset) message. impinput debug print:</p>
+
+<pre>in mt=4 fmt=F st=2 dc=2; in mt=4 fmt=F st=2 dc=1; in mt=4 fmt=F st=3 dc=0;
+in mt=10 fmt=F st=3 dc=0; imp0: interface reset</pre>
+
+<p>So the state machine reached <code>IMPS_UP</code> (3). A ping then took two steps:
+first <code>in mt=7</code> (HOSTUNREACH) while the freshly restarted IMP's routing
+table was still converging; a little later <code>in mt=5</code> — RFNM: our 1822
+message was accepted and delivered to host 0 on IMP 40. The V6 console shows
+“IMP:HH Ldr format” (its NCP seeing an IP-link message, as expected).</p>
+
+<p>Conclusion: the host-IMP handshake works; the trick is that the IMP must run its
+init (3 NOPs + type 10) after the host is configured. Either restart the IMP after
+ifconfig, or add the PDP-10-style “ready change as flag-only datagram” to pdp11_imp.c.
+Next: the NCP layer on top of AF_IMPLINK.</p>
+
 </body>
 </html>
