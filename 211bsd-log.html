@@ -458,5 +458,25 @@ short leader → leader error. Changing <code>impnoops</code> to
 <code>message received (length=2) … 002000 000400</code>) but the IMP still logs
 “skip on error” and sends no NOOP reply.</p>
 
+
+<h2>15. Ready-line flap experiment (accnordy) — no NOOPs yet <span class="date">29 Dec 2026</span></h2>
+
+<p>From BBN 1822 §3.3: the IMP only sends its 3 NOPs + type 10 (reset) when it sees the
+Host Ready line go off (polled every 0.5 s) or at IMP startup. The simh H316 learns the
+host-ready state only from the PFLG_READY bit of UDP packets (hi rx path), so the host
+must send something with ready=0 to make the IMP notice a down→up transition.</p>
+
+<p>Tried: impnoops now sends dl_link=0 (ITS style, converted NOOP is now
+<code>002000 000000</code>); if_acc.c accinit now leaves IN_MRDY clear on its first
+call (<code>accnordy</code>, cleared after the first final icsr write), so the first
+<code>ifconfig imp0 10.0.0.41</code> sends the 3 NOOPs with PFLG_READY=0, the second
+ifconfig sets IN_MRDY and sends them with PFLG_READY=1. Both batches reached the H316
+(seq 18-20, 21-23) and were accepted as well-formed NOOPs (no error), but the IMP still
+sent nothing back.</p>
+
+<p>Open question: did the 3050 IMP's DEDH poll actually see ready go 0→1? Next: set
+H316_STATUS on the IMP to dump its host-interface state (ready bit) and/or enable
+DEBUG_IMP on the PDP-11 side.</p>
+
 </body>
 </html>
