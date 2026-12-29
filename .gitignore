@@ -13,3 +13,8 @@ __pycache__/
 
 # logs and runtime noise
 *.log
+
+# test bed: local images, runtime state, simulator binaries
+/testbed/run/
+/testbed/images/
+/testbed/bin/

@@ -31,7 +31,23 @@ feasibility doc). The V6 NCP source is the specification.
 
 - `docs/FEASIBILITY.md` — the feasibility study: what 2.11BSD already has,
   the routes considered, the risks, the memory budget, people, history.
-- (development/, work/, logs to follow as work starts)
+- `211bsd-log.html` — the development log (what was done, what broke, why).
+- `testbed/` — the test bed: a Unix V6 host (IMP 40, #40) + IMP 40 +
+  IMP 41 + a 2.11BSD host (IMP 41, #41), all on this machine over UDP,
+  driven by `testbed/tb.py`; see `testbed/README.md`.
+
+  ```
+  python3 testbed/tb.py up imp1 imp2 v6
+  python3 testbed/tb.py v6boot
+  python3 testbed/tb.py up bsd
+  ```
+
+## Status (29 Dec 2026)
+
+Test bed is up: the V6 host runs its NCP daemon on our own IMP 40 (with IMP
+41 across the modem line), and the 2.11BSD disk (PiDP-11 image, patch 482)
+boots multiuser under the same `pdp11_imp` simh with `set imp enabled`.
+See `211bsd-log.html` §2–§6.
 
 ## Next step
 

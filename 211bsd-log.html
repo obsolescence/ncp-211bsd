@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NCP on 2.11BSD — a development log</title>
+<style>
+  body { font-family: Georgia, serif; max-width: 46em; margin: 2em auto; padding: 0 1em; line-height: 1.5; color: #222; }
+  h1 { font-size: 1.6em; }
+  h2 { font-size: 1.15em; margin-top: 2em; border-bottom: 1px solid #ccc; }
+  .date { float: right; font-size: 0.85em; color: #777; font-weight: normal; }
+  code, pre { font-family: Menlo, Consolas, monospace; font-size: 0.9em; }
+  pre { background: #f5f5f2; padding: 0.6em 0.8em; overflow-x: auto; }
+  .note { background: #f5f5f2; border-left: 3px solid #999; padding: 0.4em 0.8em; }
+  .status { background: #eef4ea; border: 1px solid #9ab; padding: 0.6em 0.9em; }
+  ul { padding-left: 1.3em; }
+  li { margin-bottom: 0.25em; }
+  table { border-collapse: collapse; margin: 0.6em 0; font-size: 0.88em; }
+  th, td { text-align: left; padding: 0.15em 0.6em 0.15em 0; border-bottom: 1px solid #ddd; vertical-align: top; }
+  th { border-bottom: 2px solid #999; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<h1>NCP on 2.11BSD<br><small>a development log</small></h1>
+
+<p class="note"><strong>Project:</strong> bring the working Unix V6 NCP
+(ARPANET 1822, the NOSC/Illinois “Network Unix” stack) to 2.11BSD on the
+PDP-11, so a 2.11BSD host can sit on the ARPANET next to the V6 hosts.
+Companion of <a href="https://github.com/obsolescence/ncp-unix-v6">ncp-unix-v6</a>;
+the feasibility study is <code>docs/FEASIBILITY.md</code>.
+Code and notes: <a href="https://github.com/obsolescence/ncp-211bsd">github.com/obsolescence/ncp-211bsd</a> (private).
+Work directory: <code>~/Documents/x5/pidp11/ncp-211bsd/</code>.</p>
+
+<p class="status"><strong>Current state (29 Dec 2026):</strong> the test bed is up —
+two simulated H316 IMPs (40 and 41) joined by a modem line, a Unix V6 host on
+IMP 40 (host 0, number 40) running its NCP daemon and telnet servers, and the
+2.11BSD disk (PiDP-11 image, patch 482) booting under the same simh with the
+ACC LH-DH/11 <code>imp</code> device. Next: a 2.11BSD kernel with
+<code>NACC 1 / NIMP 1</code> — does <code>netnix</code> still fit in 64K, and
+does <code>if_imp</code> come up on <code>imp0</code>.</p>
+
+<h2>1. The decision: re-host, not port <span class="date">29 Dec 2026</span></h2>
+
+<p>After V6, the question was how hard 2.11BSD would be. The feasibility study
+(<code>docs/FEASIBILITY.md</code>) weighed four routes and landed on
+<strong>route B, “re-host”</strong>:</p>
+
+<ul>
+<li>keep 2.11BSD's own ARPANET IMP driver chain — <code>if_acc</code> (the
+ACC LH-DH/11 interface, <code>sys/pdpif/if_acc.c</code>) + <code>if_imp</code>
+(1822, <code>sys/netimp/</code>) + <code>if_uba</code>, in the
+supervisor-mode <code>/netnix</code> image;</li>
+<li>run the NCP protocol in <strong>user space</strong>: port the V6
+<code>ncpd</code> daemon, and fold the non-driver half of the V6
+<code>ncpk</code> kernel (connection table, buffers, <code>/dev/net</code>
+semantics) into it;</li>
+<li>the link between daemon and kernel is 2.11BSD's existing
+<code>AF_IMPLINK</code> <code>SOCK_RAW</code> domain (the socket layer
+already hands all non-IP link messages, and all 1822 control messages, to
+raw sockets — <code>sys/netimp/raw_imp.c</code>);</li>
+<li>client applications stay the V6 ones (<code>telnet</code>, <code>ftp</code>,
+mail …), with <code>/dev/net/HOST</code> replaced by <code>AF_UNIX</code>
+sockets to the daemon.</li>
+</ul>
+
+<p>Route A (put the V6 <code>ncpk</code> into the 2.11BSD kernel) is out: the
+V6 kernel idioms (u-area, <code>struct buf</code>, syscalls 50/51) do not
+exist there, and <code>netnix</code> already owns the IMP hardware. Route C
+(a new NCP protocol family in <code>netnix</code>) has no room in the 64K
+supervisor image. Route D (TCP/IP + a relay) is a demo, not NCP.</p>
+
+<p>Repo started: <code>github.com/obsolescence/ncp-211bsd</code>, with
+<code>README.md</code> and the feasibility study.</p>
+
+<h2>2. The test bed <span class="date">29 Dec 2026</span></h2>
+
+<p>Oscar asked for a test bed “part of the repo”: a Unix V6 host, its IMP, another
+IMP, and the 2.11BSD host we are developing. It lives in <code>testbed/</code>
+and is, like the V6 project, built from the pieces we already have:</p>
+
+<pre>       Unix V6 host                      2.11BSD host
+     IMP 40 host 0, #40                IMP 41 host 0, #41
+           |                                  |
+        IMP 40   &lt;==== modem line 1 ====&gt;   IMP 41
+       (H316 IMP 3050 program)            (H316 IMP 3050 program)</pre>
+
+<ul>
+<li>host number = host slot * 64 + IMP number — 40 and 41;</li>
+<li>UDP on localhost: IMP 40 hi1 = 32040 ↔ v6 = 32140; IMP 41 hi1 = 32041 ↔
+bsd = 32141; modem line mi1 = 32240 ↔ 32241;</li>
+<li>the two IMPs are the arpanet-zoo's OpenSIMH H316 build with the original
+IMP 3050 program (<code>impcode.simh</code>; its config is
+<code>impconfig.simh</code>), both taken from the ARPANET reconstruction
+(<code>tenex-zoo net/</code>). HOST34 (location 1005) = 177774 (3 modem
+lines / 4 host interfaces, the zoo's split) and the zoo's two 3050 patches
+(<code>dep 3623 000000</code>, <code>dep 6512 101000</code>) are in the
+generated <code>impN.ini</code>.</li>
+<li>IMP 41's hi1 has <code>set hi1 convert</code>: 2.11BSD (if_imp) speaks
+the 96-bit (“long”) leader, and the H316 converts to/from the IMP's 32-bit
+short leader. The V6 side needs no convert — the V6 netleader is already the
+long-leader layout in memory.</li>
+<li>the 2.11BSD host runs under the same patched simh as the V6
+(<code>pdp11_imp</code> ACC device, <code>set imp enabled</code> +
+<code>att imp 32141:127.0.0.1:32041</code>), with
+<code>images/bsd211.dsk</code> a copy of the PiDP-11 2.11BSD disk
+(<code>/opt/pidp11/systems/211bsd+/2.11BSD_rq.dsk</code>, patch 482).</li>
+</ul>
+
+<p>The V6 disk was made from the ncp-unix-v6 release disk
+<code>v6-illinois.dsk</code>. <code>testbed/make_v6_disk.py</code> edits
+<code>/usr/net/hnames</code> to hold just the test bed's two hosts
+(<code>V6 40</code>, <code>BSD211 41</code>) and adds
+<code>/dev/net/V6</code> and <code>/dev/net/BSD211</code> character nodes
+(major 0200, minor 40 and 41 — the V6 kernel takes the minor number as the
+host number); the free list is rebuilt afterwards with the
+<code>rebuild_free</code> tool from the V6 project.</p>
+
+<p>A small launcher, <code>testbed/tb.py</code>, generates the per-node simh
+scripts and runs each machine in a tmux window:</p>
+
+<pre>$ python3 testbed/tb.py up imp1 imp2 v6
+$ python3 testbed/tb.py v6boot
+$ python3 testbed/tb.py up bsd
+$ python3 testbed/tb.py status
+imp1  up   ...
+imp2  up   ...
+v6    up   June 1 00:00:00 ...
+bsd   up   login:</pre>
+
+<h2>3. First light: the V6 host on our own two IMPs <span class="date">29 Dec 2026</span></h2>
+
+<p>The V6 host boots and its NCP daemon starts on IMP 40:</p>
+
+<pre>!rlnew
+mem = 998
+login: root
+# /usr/net/etc/smalldaemon &amp;
+IMP:Reset
+5
+Jan  1 00:00:00 Unix NCP Initialization
+Jan  1 00:00:00 Daemon process number: 5
+...
+IMP:Init
+Jan  1 00:00:00 ir_reset: imp interface reset</pre>
+
+<p>On the IMP side (simh debug on hi1: <code>set hi1 debug=WARN;UDP;IO;MSG</code>)
+the exchange is visible word for word. After the host starts:
+three NOPs (<code>002000 000000</code>), then the host's “host reset” to 40
+itself (the daemon resets every host in <code>hnames</code>): the V6's 9-byte
+netleader + the <code>hhrst</code> command, sent as two host→IMP transfers
+(4 + 6 bytes), reassembled by the IMP to a 5-word message and delivered back
+to host 0 — with an RFNM (<code>002450 000000</code>). The reset to host 41 is
+answered at first with <code>003451 000000</code> — 1822 type 7, “destination
+IMP down”, because the modem line to IMP 41 had not yet come up. A moment
+later the line is exchanging HDLC frames (MI1 UDP packets of 5/20/68/146
+bytes, both ways), so IMP 40 and IMP 41 are talking.</p>
+
+<h2>4. Two console lessons <span class="date">29 Dec 2026</span></h2>
+
+<ul>
+<li><strong>simh's WRU is ^E</strong> (0x05) for the H316 build as well as the
+PDP-11 one. The arpanet-zoo's default ^\ does not apply to these builds.</li>
+<li><strong>Do not pipe simh's stdout</strong> (we first ran
+<code>h316 imp1.ini 2&gt;&amp;1 | tee console.log</code>). sim_console then
+sees a pipe instead of a tty and the ^E interrupt never stops the machine
+(and killing the tmux window left the h316 running, still holding the UDP
+ports). <code>tb.py</code> now lets simh own the pane's tty and copies the
+console with tmux <code>pipe-pane</code> into <code>console.log</code>.
+<code>ex 3623</code> / <code>ex 1005</code> from the simh prompt then confirm
+memory: <code>3623: 000000</code>, <code>1005: 177774</code>.</li>
+</ul>
+
+<h2>5. The IMP's background report, and “IMP:HH Ldr format” <span class="date">29 Dec 2026</span></h2>
+
+<p>Every ~157 simulated seconds the IMP sends its host interface a pair of
+long messages (34 and 55 words). The H316 message trace shows their first
+word is <code>040351</code> — a 1822 short leader with the FOR_IMP flag and
+host slot 3:</p>
+
+<pre>HI1 MSG: message sent (length=34)
+- 040351 000000 000303 000101 000000 000000 000000 000000 ...
+HI1 MSG: message sent (length=55)
+- 040351 000000 000302 000000 ...</pre>
+
+<p>Host slot 3 with FOR_IMP is the IMP's own “fake host” subsystem (in the
+IMP 3050 program the fake hosts are TTY/DDT/trace/stat/discard). The V6
+driver, however, reads the first 8 bytes of any message whose end has not
+arrived as a <em>host-host leader</em>: it demands <code>bsize == 8</code>
+and <code>bcnt ≤ 120</code> when <code>link == 0</code>. This message's
+byte 5 is 0xC3, so the driver prints <code>IMP:HH Ldr format</code> and
+flushes the message. The errors line up one-to-one with the reports (4
+reports → the count of HH Ldr errors rises by 4).</p>
+
+<p>The tenex-zoo commentary on the <code>dep 3623 000000</code> patch says the
+IMP's reports are supposed to go “to host 0, which is not there” — but in our
+test bed host 0 <em>is</em> the V6. The patch is in memory (we checked with
+<code>ex 3623</code>), yet the report still carries host 3 + FOR_IMP: why is
+not yet clear (the 3050 program has several report paths). Open item —
+candidates: move our hosts to host slot 1 so slot 0 stays empty, or let the
+daemon/kernel ignore the message silently. It does not stop the V6: the
+driver flushes the message and carries on.</p>
+
+<h2>6. 2.11BSD boots under the same simh <span class="date">29 Dec 2026</span></h2>
+
+<p>The 2.11BSD disk boots in our <code>pdp11_imp</code> build (with
+<code>set imp enabled</code> and the IMP attached):</p>
+
+<pre>70Boot from ra(0,0,0) at 0172150
+Press &lt;CR&gt; to boot, or any other key to abort:
+...
+2.11 BSD UNIX #21: Fri Mar 28 07:58:13 PDT 2025
+    root@pdp11:/usr/src/sys/PIDP11
+
+ra0: RA82  size=1954000
+phys mem  = 3932160
+avail mem = 3551552
+...
+Automatic reboot in progress...
+...
+login: root</pre>
+
+<p>The disk's source tree is there, and its config
+(<code>/usr/src/sys/conf/PIDP11</code>) is a networking config — but without
+the IMP devices:</p>
+
+<pre>INET            YES             # TCP/IP
+NETHER          1               # ether pseudo-device
+NACC            0               # ACC LH/DH ARPAnet IMP interface
+PLI             NO
+NIMP            0               # ARPAnet IMP 1822 interface</pre>
+
+<p><code>/usr/src/sys/netimp/</code> has <code>if_imp.c</code>,
+<code>if_imphost.c</code>, <code>raw_imp.c</code>, and
+<code>/usr/src/sys/pdpif/if_acc.c</code> is in the source tree as in the
+online 2.11BSD browser.</p>
+
+<h2>7. What is next <span class="date">29 Dec 2026</span></h2>
+
+<ul>
+<li>build the go/no-go kernel: <code>NACC 1</code>, <code>NIMP 1</code>,
+<code>INET YES</code>, <code>NS 0</code> — check <code>size netnix</code>
+(text 53,888 of 57,344 with INET; 3,456 spare). If it does not fit: diet
+netnix at source level (keep INET — it is the master switch for the socket
+layer) by removing TCP/UDP/IP protocols the IMP path does not need;</li>
+<li>boot it, <code>ifconfig imp0</code>, watch the IMP link come up;</li>
+<li>the raw-socket test: an <code>AF_IMPLINK SOCK_RAW</code> NOOP over
+<code>rimp_output</code> to the IMP, and a message to the V6 host;</li>
+<li>then the V6 daemon port (route B).</li>
+</ul>
+
+</body>
+</html>
