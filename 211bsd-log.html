@@ -439,5 +439,24 @@ kernel. After any rebuild you must install <b>both</b> /unix and /netnix. Otherw
 kernel calls stale netnix addresses (we saw a trap at pc 0o3164, inside <code>ifunit</code>),
 and, with only netnix replaced, “net panic: miobase”.</p>
 
+
+<h2>14. The IMP answers our NOOPs with “leader error” <span class="date">29 Dec 2026</span></h2>
+
+<p>Instrumented <code>impinput()</code>: incoming messages print
+<code>in mt=1 fmt=F st=2 dc=2</code> — type 1 is <code>IMPTYPE_BADLEADER</code>, format
+is the expected 0xF. The IMP answers our NOOPs with leader-error messages, and
+<code>impinput</code> ignores those while <code>imp_state==IMPS_INIT</code>
+(the <code>hostreset()+impnoops()</code> path only runs when not in INIT), so the state
+machine never leaves INIT.</p>
+
+<p>Why leader error: <code>impnoops()</code> sends <code>sizeof(struct control_leader)</code>
+= 10 bytes (5 words) — without the 2-byte <code>il_length</code> word of the 96-bit leader.
+The H316 host-interface “long leader” converter requires flags+6 words (count ≥ 7) to
+recognize a long leader, so it passed the raw 96-bit blob to the IMP as if it were a
+short leader → leader error. Changing <code>impnoops</code> to
+<code>sizeof(struct imp_leader)</code> (12 bytes) makes the converter run (H316 log:
+<code>message received (length=2) … 002000 000400</code>) but the IMP still logs
+“skip on error” and sends no NOOP reply.</p>
+
 </body>
 </html>
