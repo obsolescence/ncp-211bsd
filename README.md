@@ -47,7 +47,11 @@ feasibility doc). The V6 NCP source is the specification.
 Test bed is up: the V6 host runs its NCP daemon on our own IMP 40 (with IMP
 41 across the modem line), and the 2.11BSD disk (PiDP-11 image, patch 482)
 boots multiuser under the same `pdp11_imp` simh with `set imp enabled`.
-See `211bsd-log.html` §2–§6.
+
+A `NACC 1 / NIMP 1` 2.11BSD kernel (`/usr/src/sys/NCP211`) builds and boots:
+`attaching acc0`, `netstat -i` shows `imp0`, `ifconfig imp0` works. Setting
+an address (`ifconfig imp0 10.0.0.41`) panics: “Unexpected net trap (0)”.
+See `211bsd-log.html` §8–§11.
 
 ## Next step
 

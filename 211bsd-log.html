@@ -33,13 +33,15 @@ the feasibility study is <code>docs/FEASIBILITY.md</code>.
 Code and notes: <a href="https://github.com/obsolescence/ncp-211bsd">github.com/obsolescence/ncp-211bsd</a> (private).
 Work directory: <code>~/Documents/x5/pidp11/ncp-211bsd/</code>.</p>
 
-<p class="status"><strong>Current state (29 Dec 2026):</strong> the test bed is up —
+<p class="status"><strong>Current state (29 Dec 2026, late):</strong> the test bed is up —
 two simulated H316 IMPs (40 and 41) joined by a modem line, a Unix V6 host on
 IMP 40 (host 0, number 40) running its NCP daemon and telnet servers, and the
 2.11BSD disk (PiDP-11 image, patch 482) booting under the same simh with the
-ACC LH-DH/11 <code>imp</code> device. Next: a 2.11BSD kernel with
-<code>NACC 1 / NIMP 1</code> — does <code>netnix</code> still fit in 64K, and
-does <code>if_imp</code> come up on <code>imp0</code>.</p>
+ACC LH-DH/11 <code>imp</code> device. A <code>NACC 1 / NIMP 1</code> 2.11BSD
+kernel has been built and boots: <code>attaching acc0</code>, and
+<code>netstat -i</code> shows <code>imp0</code>. First <code>ifconfig imp0
+10.0.0.41</code> panics with “Unexpected net trap (0)” — the next bug to
+chase (§11).</p>
 
 <h2>1. The decision: re-host, not port <span class="date">29 Dec 2026</span></h2>
 
@@ -249,6 +251,119 @@ layer) by removing TCP/UDP/IP protocols the IMP path does not need;</li>
 <code>rimp_output</code> to the IMP, and a message to the V6 host;</li>
 <li>then the V6 daemon port (route B).</li>
 </ul>
+
+
+<h2>8. The arpanet-zoo is brought down first <span class="date">29 Dec 2026</span></h2>
+
+<p>Routine, and it is worth writing down: before working the test bed, stop
+the arpanet-zoo. <code>cd ~/Documents/x5/arpanet2/arpanet-zoo &amp;&amp; ./arpa down
+all</code> halts the systems properly and then the IMPs (the zoo's tmux socket
+is <code>run/tmux.sock</code>; after <code>down all</code> it is gone). The
+test bed uses its own ports (32xxx) and its own tmux socket, so it never
+collided with the zoo — but the zoo's many simulators were eating the CPU, and
+“the test bed is the only ARPANET running on this machine” is a state worth
+keeping true.</p>
+
+<h2>9. The NACC/NIMP kernel: config, overlays, and the magic number <span class="date">29 Dec 2026</span></h2>
+
+<p>On the 2.11BSD disk (patch 482):</p>
+
+<pre>cd /usr/src/sys/conf
+cp PIDP11 NCP211
+sed -e 's/^NACC.*/NACC 1/' -e 's/^NIMP.*/NIMP 1/' PIDP11 &gt; NCP211
+./config NCP211            # makes ../NCP211 with Makefile, .h files, ...</pre>
+
+<p>Two build problems, both instructive:</p>
+
+<ul>
+<li><code>make</code> links <code>unix</code> first and dies with
+<code>ld: too big for type 431</code> — a too-large overlay segment. The
+freshly generated Makefile's overlay layout is not the one the PIDP11 image
+was built with: <code>diff ../PIDP11/Makefile Makefile</code> shows three
+lines only — the working one has <code>lp.o</code> moved from the base into
+OV5 and <code>init_main.o</code> moved from OV6 into OV5. Copy
+<code>../PIDP11/Makefile</code> over the generated Makefile and
+<code>unix</code> links (its overlay sizes: 7808,7488,8128,7296,5568,6400,
+4992,5696,7296).</li>
+<li>then <code>netnix</code>: <code>ld: uipc_usrreq.o: text overflow</code>.
+The ACC/IMP code is what pushed it over: <code>if_acc.o</code> 1344,
+<code>if_imp.o</code> 3256, <code>if_imphost.o</code> 806,
+<code>raw_imp.o</code> 264 bytes of text = 5,670; the installed
+<code>/netnix</code> (NACC 0) was text 61568, data 3098, bss 37922, so the
+new one wanted about 67.2K — over the 64K I space. We do not need Ethernet
+on this host (the ARPANET is our network): in the build directory set
+<code>de.h</code> to <code>#define NDE 0</code> and <code>ether.h</code> to
+<code>#define NETHER 0</code> (the same fields as config's NETHER/NDE).
+That drops <code>if_de.o</code> (4626) and <code>if_ether.o</code> (3004)
+plus their bits in <code>if.c</code>. Result: <b>netnix text 59950, data
+2878, bss 36838</b> — it fits.</li>
+</ul>
+
+<p>First boot of the new kernel said:</p>
+
+<pre>/netnix bad magic 407
+netinit failed</pre>
+
+<p>2.11BSD's kernel loads <code>/netnix</code> itself (<code>netinit()</code>
+in <code>sys/init_main.c</code>) and wants <code>a_magic == A_MAGIC3</code>
+(0411, separate I&amp;D). Our new netnix had 0407. Not the linker flags —
+<code>ld.c</code> sets magic 0411 for <code>-i</code>, but only if there
+were no undefined symbols: a link with undefined symbols sets rflag and then
+<code>middle()</code> does <code>nflag = sflag = iflag = Oflag = 0</code>.
+<code>netbind</code> had printed the culprits: <code>netnix.o: 3 symbols
+undefined: _arpioctl _dedriver _deintr</code> — objects compiled before we
+turned NETHER/NDE off were stale (the Makefile's dependency list does not
+cover the generated <code>de.h</code>/<code>ether.h</code>). A
+<code>make clean; make</code> rebuilt everything; the undefined symbols went
+away and the magic became 0411.</p>
+
+<p>Installed, rebooted — a working kernel, the first 2.11BSD with the IMP
+driver compiled in:</p>
+
+<pre>2.11 BSD UNIX #5: Sun Mar 30 03:05:41 PDT 2025
+    root@pdp11:/usr/src/sys/NCP211
+
+ra0: Ver 3 mod 3
+ra0: RA82  size=1954000
+attaching acc0 csr 0
+attaching lo0</pre>
+
+<h2>10. imp0 exists <span class="date">29 Dec 2026</span></h2>
+
+<pre># netstat -i
+Name  Mtu   Network     Address            Ipkts Ierrs    Opkts Oerrs  Coll
+imp0* 1006  none        none                   0     0        0     0     0
+lo0   1536  localnet    localhost              0     0        0     0     0
+
+# ifconfig imp0
+imp0: flags=0&lt;&gt;</pre>
+
+<p><code>if_acc</code> attached (<code>attaching acc0 csr 0</code>) and the
+<code>imp0</code> interface is there, MTU 1006 — the 1822 message limit
+(IMP_MTU 1008 less the leader).</p>
+
+<h2>11. The first ifconfig: “Unexpected net trap (0)” <span class="date">29 Dec 2026</span></h2>
+
+<pre># ifconfig imp0 10.0.0.41
+Unexpected net trap (0)
+ka6 52460 aps 147044
+pc 125 ps 50240
+panic: net crashed
+dumping to dev 2401 off 1024
+dump succeeded</pre>
+
+<p>The same panic with <code>ifconfig imp0 10.0.0.41 up</code>; setting the
+address alone is enough. “Unexpected net trap” is the handler in
+<code>sys/pdp/trap.c</code> for a trap taken while executing in supervisor
+mode (the <code>netnix</code> space): trap type 0 is T_BUSFLT, i.e. a bus
+fault in network code. The PC, 0125, is in the first text block of
+<code>netnix</code> — the <code>net_copy.o</code> routines
+(<code>fubyte/subyte/fuword/suword</code>, <code>sys/pdp/net_copy.s</code>):
+the helper that sets “previous mode”, switches <code>nofault</code>, and
+does <code>mfpd/mtpd</code> for user-space fetches and stores. The core dump
+is saved by savecore as <code>core.4</code>, so adb can look at it.</p>
+
+<p>Next: find out which of those accesses faults — the next day's work.</p>
 
 </body>
 </html>
