@@ -748,5 +748,33 @@ general listen on socket 0001).</p>
 netfile, wakeup(fp), returns 0 or ENCPINV(43) — none of them EACCES, so where 13
 comes from is still open. The follow-up ALL link 2 got hhe_nxs.</p>
 
+
+<h2>30. User-space NCP daemon up on 2.11BSD (ncpd over the raw socket) <span class="date">30 Dec 2026</span></h2>
+
+<p>Wrote /usr/src/ncpd.c: socket(AF_IMPLINK, SOCK_RAW, 0); loop on recv(); parse the
+12-byte long leader; ignore control messages and non-link-0 data; for link 0 take
+bcnt = b[14]&lt;&lt;8 | b[15], walk the command stream with hhsz[14] =
+{1,10,10,9,8,4,8,2,2,2,2,12,1,1}, print each opcode, and answer hheco(9) with hherp
+(10, echoing the byte) and hhrst(12) with hhrp(13), built as pad1=0, bsize=8, bcnt,
+pad2=0 + command, even-padded.</p>
+
+<p>Getting the source in: typing through the console with cat, a ';' immediately
+before a newline is dropped by the 2.11BSD console (hello; → hello) — lines ending
+in ';' need a trailing space. The echo-quoting route is unaffected.</p>
+
+<p>Run: ./ncpd &amp; → “ncpd: up fd=3”. Tests:</p>
+<ul>
+<li>/usr/src/echo (hhrst) → V6 answers hhrp → daemon prints “ncpd: hh cnt=1 / op=13”.</li>
+<li>/usr/src/rfc (hhrts) → V6 daemon answers hhstr → “ncpd: hh cnt=10 / op=2”.</li>
+<li>selfeco (hheco to 10.0.0.41, i.e. back to our own host 0 of IMP 41 — the IMP
+loops it back): “ncpd: hh cnt=2 / op=9” then “ncpd: sent 20” — the daemon's hherp
+went out via sendto.</li>
+<li>An unsolicited hh cls (op 3, 9 bytes) arrived from the V6 daemon right after
+start-up — the other side closing something.</li>
+</ul>
+
+<p>So the 2.11BSD side now has a live user-space NCP-speaking daemon on AF_IMPLINK
+SOCK_RAW: it hears the V6's hh traffic and answers echo and reset.</p>
+
 </body>
 </html>
