@@ -1311,5 +1311,26 @@ look at getline's parse on the exact bytes ("USER ftp\r\n"): e.g. the
 printf probe. Checkpoints: images .bak-checkpoint5 (before tonight),
 .bak-pre-instr (before the kernel instrumentation).</p>
 
+
+<h2>54. The srvrftp probe goes silent even via netreply: the stall is inside getline()'s parsing loop <span class="date">30 Dec 2026</span></h2>
+
+<p>Replaced the <code>printf</code> probe with a direct one
+(<code>netreply("[got line: "); netreply(buf); netreply("]\r\n");</code>,
+same spot after <code>while( getline() ) {</code>), recompiled and reinstalled
+(<code>cc -O -s srvrftp.c</code>, <code>cp a.out /usr/net/etc/srvrftp</code>),
+booting the instrumented <code>rlnew</code> again. After USER ftp: still
+nothing on the connection; the kernel trace repeats exactly
+(<code>#NR amt=10 cnt=502</code>, no <code>#NW</code>).</p>
+
+<p>Conclusion so far: srvrftp's <code>read()</code> returns all 10 bytes
+("USER ftp\r\n") — confirmed by the netread print — but the function
+<code>getline()</code> never returns to the command loop (no probe output).
+So the hunt is now a pure C-eyeball job on the getline loop (15 lines) with the
+exact 10-byte input: the <code>--netcount</code> bookkeeping, the
+<code>c =+ 'a' - 'A'</code> case-map idiom, the NUL-on-space / arg pointer,
+the <code>\r</code>/<code>\n</code>/IAC branches. Next session: step the loop
+by hand on the 10 bytes, or drop a 2-3 byte marker probe inside getline
+(e.g. after the read, and at the while-exit) to bisect.</p>
+
 </body>
 </html>
