@@ -11,10 +11,17 @@
 #include <netimp/if_imp.h>
 #include <stdio.h>
 #include <sgtty.h>
+#include <signal.h>
 
 u_long inet_addr();
 int s;
 int verbose = 0;
+struct sgttyb saved_sg;
+
+sigint() {
+        stty(0, &saved_sg);
+        exit(0);
+}
 char buf[600];
 struct sockaddr_in to, from; int fromlen;
 char out2[8]; char out5[16]; char out6[16];
@@ -213,9 +220,11 @@ char **argv;
                 int k;
                 struct sgttyb sg;
                 if (gtty(0, &sg) == 0) {
+                        saved_sg = sg;
                         sg.sg_flags &= ~ECHO;
                         stty(0, &sg);
                 }
+                signal(SIGINT, sigint);
                 for (;;) {
                         k = read(0, line, 200);
                         if (k < 1)

@@ -1239,5 +1239,13 @@ it works
 fresh IMP already sends its NOOPs after ifconfig). “ping 10.0.0.40” goes out
 (no ENETDOWN); no reply, as expected — the V6 is NCP, not IP.</p>
 
+
+<h2>51. ntel: SIGINT restores the terminal <span class="date">30 Dec 2026</span></h2>
+
+<p>After ntel cleared ECHO on the console (for the single-echo look), Ctrl-C used
+to leave the console echo-less until a manual <code>stty echo</code>. ntel now
+saves the sgttyb and installs a SIGINT handler that restores it and exits:
+Ctrl-C and the prompt is normal again.</p>
+
 </body>
 </html>
