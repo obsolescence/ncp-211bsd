@@ -1409,5 +1409,26 @@ root → <code>echo via ncpd</code> → Ctrl-C (daemon prints
 the command list → Ctrl-C → cls. FTP over the daemon works on the
 second-hand link number.</p>
 
+
+<h2>57. Clean V6 kernel rebuilt (prints removed); end-to-end sanity through ncpd <span class="date">30 Dec 2026</span></h2>
+
+<p>Rebuilt <code>/rlnew</code> from the pristine nosc <code>ncpk/nrdwr.c</code>
+(12078 B) — the #NW/#NR prints are gone; kernel back to
+36638+1880+10136=48654 (137016). After down/up + v6boot:
+<code>./ncpc 1</code> → login root → <code>echo clean kernel</code> works;
+Ctrl-C → <code>./ncpc 3</code> → link 3 dance → “300 … Hello!” →
+<code>USER ftp</code> → <b>330 Enter PASS Command</b>.</p>
+
+<p>Note while doing this: writing nrdwr.c with fsedit's write_file_data left
+the inode pointing at a block whose contents were text (not the indirect
+pointer table) — the large-file branch of write_file_data takes an
+allocated block without zeroing it first (<code>ind =
+bytearray(self.block(addr[idx]))</code> may inherit junk pointers).
+Rewriting the clean source and reading it back (readfile == source) put it
+right. Check write_file_data's large path with a read-back when a big source
+file is involved.</p>
+
+<p>Post-clean disk images: testbed/images/*.bak-checkpoint7.</p>
+
 </body>
 </html>
