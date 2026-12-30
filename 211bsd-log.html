@@ -1141,5 +1141,36 @@ a quiet console.</p>
 hh, echo, rfc, rfcself, selfeco, rimp, dump, all, t) into the repo as
 <code>bsd211-src/</code> — they had been living only on the disk image.</p>
 
+
+<h2>47. ntel: a quiet NCP telnet client for 2.11BSD — the session looks like a real login <span class="date">30 Dec 2026</span></h2>
+
+<p>Wrote <code>/usr/src/ntel.c</code> (copy in <code>bsd211-src/ntel.c</code>):
+the same handshake as ncpd but quiet. <code>ntel [-v] [host]</code> (host
+defaults to 10.0.0.40): AF_IMPLINK raw socket, RFC 0001/0001 link 2,
+str→rts / str→all, answers every data message with the 1-msg/32-bit ALL,
+writes data straight to stdout, sends stdin lines as data + CRLF.
+<code>-v</code> prints the op trace.</p>
+
+<p>The console after <code>./ntel</code>:</p>
+
+<pre># ./ntel
+
+login: root
+root
+# echo hi
+echo hi
+^L
+hi
+#</pre>
+
+<p>Clean — no debug interleaving. Login, shell prompt, commands, <code>ls</code>
+output: all the way a telnet session should look. The file was moved to the
+2.11BSD with tmux load-buffer/paste-buffer into <code>cat &gt; ntel.c</code>
+(7030 bytes, matching), compiled with cc.</p>
+
+<p>Also refreshed README.md: status, the cold-start test-bed recipe (including
+the “ifconfig imp0 10.0.0.41 then ifconfig imp0 up”, restart imp2, reboot V6
+after a failed dance, and stale-simh notes), and the bsd211-src/ layout.</p>
+
 </body>
 </html>

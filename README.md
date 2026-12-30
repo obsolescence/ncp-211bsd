@@ -42,21 +42,63 @@ feasibility doc). The V6 NCP source is the specification.
   python3 testbed/tb.py up bsd
   ```
 
-## Status (29 Dec 2026)
+## Status (30 Dec 2026)
 
-Test bed is up: the V6 host runs its NCP daemon on our own IMP 40 (with IMP
-41 across the modem line), and the 2.11BSD disk (PiDP-11 image, patch 482)
-boots multiuser under the same `pdp11_imp` simh with `set imp enabled`.
+Working, end to end, on the test bed: a 2.11BSD user-space NCP client speaks
+NCP to the Unix V6 host and gets an interactive telnet session.
 
-A `NACC 1 / NIMP 1` 2.11BSD kernel (`/usr/src/sys/NCP211`) builds and boots:
-`attaching acc0 csr 167600`, `ifconfig imp0 10.0.0.41` and `ifconfig imp0 up`
-work, `ping 127.0.0.1` is fine; `ping 10.0.0.40` still says “Network is
-down”. See `211bsd-log.html` §8–§12.
+- `ntel [host]` (2.11BSD, `/usr/src/ntel.c`, also in `bsd211-src/`) — opens an
+  `AF_IMPLINK` raw socket, does the NCP handshake (RFC / STR / RTS / ALL) with
+  the V6's svrtel, and gives you the V6 getty: `login: root`, shell `# `,
+  commands (`echo hi`, `ls`) work.  (`-v` prints the protocol trace.)
+- The 2.11BSD disk runs the `NACC 1 / NIMP 1` kernel (`/usr/src/sys/NCP211`):
+  `if_acc` + `if_imp` in `/netnix`, the ACC LH/DH/11 device emulated by our
+  `pdp11_imp` simh build, two H316 IMPs on UDP in between.
+- Kernel fixes made on the way: `if_acc.c` `&sc->acc_if` bug; `-DIMP` in the
+  netnix build; `accnordy = 0`; `if_imp.c` fake-host filter; NCP details in
+  `211bsd-log.html` (§1–§46).
 
-## Next step
+### Test bed recipe (fresh boot)
 
-The go/no-go experiment (no NCP involved): build a 2.11BSD kernel with
-`INET YES`, `NACC 1`, `NIMP 1` (pseudo-device imp) and test it under simh
-with our patched `pdp11_imp` ACC device against the arpanet-zoo H316 IMP:
-does `acc0` attach, does a raw-socket 1822 NOOP make it round trip, and does
-`netnix` still fit in 64K of supervisor text (57344 bytes)?
+```
+python3 testbed/tb.py up imp1 imp2 v6           # (if not already)
+python3 testbed/tb.py v6boot                    # V6: smalldaemon, ftpsvr, svrtel...
+python3 testbed/tb.py up bsd
+# on the 2.11BSD console:
+login: root
+# ifconfig imp0 10.0.0.41        # queue the 3 NOOPs, imp_state=INIT
+# ifconfig imp0 up
+# (restart IMP 41 so the IMP runs its startup NOOPs + interface-reset)
+python3 testbed/tb.py down imp2 && python3 testbed/tb.py up imp2
+# then: cd /usr/src; ./ntel
+```
+
+Notes: `ifconfig imp0 10.0.0.41` alone does not set UP — a second
+`ifconfig imp0 up` does.  If `ping 10.0.0.40` says “Network is down”,
+`imp_state` is not `IMPS_UP` — restart imp2 (see above).  A failed dance
+leaves the V6's svrtel listener dead — `tb.py down v6; up v6; v6boot` again.
+Before rebooting the 2.11BSD after a kernel build, wait for `make install`
+to finish and check `/unix` `/netnix` sizes (an interrupted install once left
+`/netnix` 0 bytes and broke the boot).  Check for stale simh processes
+(`ss -unp | grep 32141`) — an orphan holds the IMP UDP port and the new
+`imp` device stays “not attached”.
+
+### Layout
+
+- `bsd211-src/` — the 2.11BSD-side sources as they live in `/usr/src`:
+  `ntel.c` (the telnet client), `ncpd.c` (verbose ancestor), `lsendx.c`,
+  `lsend2.c`, `lsend3.c`, `lsend.c`, `ldata.c`, `hh.c`, `echo.c`, `rfc.c`,
+  `rfcself.c`, `selfeco.c`, `rimp.c`, `t.c`, `dump.c`, `all.c`.
+- `testbed/` — the test bed scripts and images (`tb.py`; images under
+  `testbed/images/`, backups `*.bak-checkpoint1/2`).
+- `211bsd-log.html` — the development log.
+
+## Next
+
+- Real telnet client proper: terminal handling (raw mode, ^] escape), line
+  endings; currently ntel is a line-at-a-time pipe.
+- FTP (`ftpsvr` on the V6 is running) and the other V6 services.
+- Multiple connections / sockets (the V6 NCP side uses socket numbers; the
+  handshake here is still the single hard-coded RFC 0001/0001 link 2).
+- A proper kernel-side shim or AF_UNIX daemon so the *stock* V6 network
+  programs (`telnet`, `ftp`) could plug in, per docs/FEASIBILITY.md.
