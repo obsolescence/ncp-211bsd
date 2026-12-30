@@ -975,5 +975,43 @@ the second attempt (old file id) got ENCPINV. The flow dies by timer: the daemon
 waits ~1 minute after the V6's ALL, then cleans the sockets and fails the open.
 Not a 2.11BSD bug — this is the V6 (Illinois Network Unix) side.</p>
 
+
+<h2>40. The missing piece: a send socket's hhstr is answered with hhrts — timeout beaten; svrtel: “connection on ttyA.” <span class="date">30 Dec 2026</span></h2>
+
+<p>Reading hw_rfc() (send_pro.c) explained the 29-byte batch: the V6 sends hhi_str
+(op 2, last byte = byte size) for a send socket, hhi_rts (op 1, last byte = link)
+for a receive socket. So it was: hhstr (its send socket) + hhrts (its receive
+socket) + cls (ICP socket teardown after fi_rfnm). In skt_oper.c a socket in
+ss_rfcw opens via rfc_rfcw → rfc_util when an incoming RFC matches host and
+foreign socket (so_match) → s_state = ss_open → fi_sopn. And fi_sopn's fs_open
+needs BOTH data sockets open (f_nsatt == f_nsrsrv and the other socket ss_open)
+→ kw_rdy(f_id, 0).</p>
+
+<p>We had been answering the V6's hhstr with only an ALL, so its send socket
+stayed in ss_rfcw; after 60 s the kr_timo file timer (FTIMEOUT, armed in
+fi_sopn's fs_siopw case) killed all its sockets and sent kw_rdy(f_id, EDAEIO) →
+svrtel “Open failure.” Fix in ncpd: on op==2, if (b[p+7]|b[p+8]) != 0 (the V6's
+send-socket str, not the reply to our listener RFC) answer with an hhrts whose
+fields are swapped exactly like the str→str answer: out6 = [1, b[p+5]..b[p+8],
+b[p+1]..b[p+4], link 2] (10 bytes).</p>
+
+<pre>ncpd: op=2 → sent 28 / str-&gt;rts          (answer the send socket's hhstr)
+ncpd: op=1 rts f=0 0 4 20 l=0 0 0 3 lnk=2 → sent 28 / rts-&gt;str ; sent 26 / all-1-32
+ncpd: op=3 ; ncpd: op=4 (V6's ALL) ; ncpd: data link=2 n=20 0 10 0 3 0 203 15 12
+V6: Jan  1 96:48:42 Old Telnet server: connection on ttyA.</pre>
+
+<p>The data message's last three bytes are octal 203 \r \n — svrtel's OLDTLNT
+“WILL ECHO” greeting (telxmt: write(netchan,"\203\r\n",3)). svrtel accepted the
+connection, opened ptyA, forked the session: the first end-to-end NCP connection
+from 2.11BSD to the V6 is OPEN. The five bytes before 203 (0 10 0 3 0) are not
+identified yet.</p>
+
+<h2>41. First data on the open connection: lsend → RFNM, no reply yet; “IMP:Pad error” <span class="date">30 Dec 2026</span></h2>
+
+<p>Sent /usr/src/lsend (12-byte leader il_link=2 + “hello\r\n” to 10.0.0.40,
+sendto=20): the RFNM came back (in mt=5) but no data message arrived; the V6
+console shows “IMP:Pad error”. Nothing yet from getty's login prompt through
+telxmt.</p>
+
 </body>
 </html>
