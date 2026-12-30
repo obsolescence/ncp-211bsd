@@ -1508,5 +1508,39 @@ and freed (“dance timeout, session N freed”).</p>
 <p>After all of this: single pipeline (37 bytes) and the telnet+FTP pair
 (41 / 336 bytes) still pass.</p>
 
+
+<h2>60. Inbound connection comes up: V6 `tn 41 1` → ncpd accepts → the V6 prints Open; data one way; the echo back is not shown <span class="date">30 Dec 2026</span></h2>
+
+<p>After the §59 swap rule the dance continues in the right direction. The
+missing piece was the ICP: when the V6's initiator file is in
+<code>fs_uisnw</code> ("socket number wait", fi_sopn's fs_uiopw branch —
+<code>kw_sumod(kwi_mod, s_p, ksb_open|ksb_ddat, 1, 0, 32)</code> +
+<code>hw_all(s_p, 1, 32)</code>) we must send our <b>socket number</b> as a
+4-byte data message on the link (fi_ssn: <code>[0][0][lo][hi]</code> of the
+f_sbase; we send 0,0,4,020). Then the V6 dials the data connection itself:
+a str + rts pair from its new sockets (e.g. [4,53] and [4,52], link from the
+rts) — our daemon answers hhrts + hhstr + ALL (the same code as the outbound
+dance, on inb_* state), the V6 sends its nominal ALL, and:</p>
+
+<pre>
+V6 console:  tn 41 1   →   Open          ← the V6's open() succeeded!
+data:        V6 → us: 12 bytes "hello world\n" → inb echo 12 → back
+</pre>
+
+<p>So the inbound accept works: our A (swapped) → V6 opens the ICP socket
+(modify st=96) → we send the socket number → V6's duplex data connection
+(str/rts) → our hhrts/hhstr/ALL → kw_rdy(f_id, 0) → tn prints Open → the V6
+writes to us. But: our echoed data is sent (inb echo n=12), yet tn never
+prints it back. Open question: does the V6's kernel deliver the data
+message (link 3) to the file's read socket? (In the normal outbound dance
+the same direction worked: ntel's lines reached svrtel.) Note in a debug
+boot (smalldaemon x) the dance sometimes ends with the V6 closing the file
+("user close") before Open; without debug it opens fine.</p>
+
+<p>Also seen during the dance: an unexplained 1-byte data message from the
+V6 right after the data connection opened (echoed back like any data).
+Next: print the actual bytes in the daemon's data log and check on the V6
+side who reads the socket — nrdwr/netread or the daemon (ksb_ddat?).</p>
+
 </body>
 </html>
