@@ -49,6 +49,18 @@ char **argv;
 		perror("connect");
 		exit(1);
 	}
+	if (argv[1][0] == '-' && argv[1][1] == 'l') {
+		/* data-connection waiter: the next incoming data connection
+		   becomes this session; its bytes go to stdout */
+		write(c, "L\n", 2);
+		for (;;) {
+			k = read(c, buf, 600);
+			if (k <= 0)
+				break;
+			write(1, buf, k);
+		}
+		exit(0);
+	}
 	sprintf(req, "%d %s\n", lsock, host);
 	write(c, req, strlen(req));
 	pp = getpid();

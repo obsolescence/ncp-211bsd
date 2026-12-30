@@ -1647,5 +1647,34 @@ picked link + hhstr + ALL, fields swapped) and see if the V6's data open
 completes; then decide how the bytes get to a bsd client (the daemon has
 no listener/socket-number API for a second connection yet).</p>
 
+
+<h2>64. FTP data connection works: answer the bare str; ncpc -l as the data waiter; LIST lands on 2.11BSD <span class="date">30 Dec 2026</span></h2>
+
+<p>The bare str from the V6's RELATIVE|DIRECT open is answered like the
+inbound data-connection dance: picklink() for the link, hhrts (op1, fields
+swapped, link filled in), hhstr (op2, swapped, bsize 040), ALL (op4).
+The connection becomes a session (inb=2 — no echo; data is logged with a
+hex dump). Result: the ftp LIST completes — <code>250 List started ok</code>,
+many 64-byte data messages on the data link (the directory listing), then
+the V6's CLS closes the session (<code>peer cls -> session 1 closed</code>),
+<code>252 List completed</code> on the control channel.</p>
+
+<p>To actually deliver the data a client offers itself as the waiter:
+<code>ncpc -l</code> connects to /tmp/ncpsock and sends "L\n"; the daemon
+marks that session S_WAIT (fd kept, select() reads it to notice a dead
+client). When the next bare str arrives the waiter session is taken over
+(S_ACT, the client fd becomes the session fd) instead of an fd-less one —
+then the data messages are write()n to the client and client bytes go
+back over the same link (so STOR will work too).</p>
+
+<pre>./ncpc -l > /tmp/listing &amp;
+(sleep 1; echo USER ftp; sleep 2; echo PASS secret; sleep 2; echo LIST; sleep 8) | ./ncpc 3 &gt; /tmp/ftp5 &amp;
+cat /tmp/listing   → the V6's root directory: dev etc hpunix lib mnt rkunix rlnew rlunix unix usr ...
+/tmp/ftp5          → 300 ... / 330 ... / 230 User Logged in / 255 SOCK 1053 / 250 List started ok / 252 List completed</pre>
+
+<p>So FTP with a real data transfer now works end-to-end from 2.11BSD over
+NCP: control connection (ncpc 3) + data connection (ncpc -l). Next could be
+RETR/STOR of a file, and the same waiter for the V6's ftpsvr.</p>
+
 </body>
 </html>

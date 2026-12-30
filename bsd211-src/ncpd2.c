@@ -31,6 +31,7 @@ int hhsz[14] = { 1, 10, 10, 9, 8, 4, 8, 2, 2, 2, 2, 12, 1, 1 };
 #define S_PEND 2		/* request parsed; waiting for the dance */
 #define S_ACT 3			/* link assigned; data flows */
 #define S_INB 4			/* inbound accept in progress (fd = -1) */
+#define S_WAIT 5		/* client waiting for an incoming data conn */
 
 struct sess {
 	int fd;
@@ -127,9 +128,15 @@ int n;
 			if (sess[i].state == S_ACT && sess[i].link == ip->il_link) {
 				if (sess[i].fd >= 0)
 					write(sess[i].fd, b+17, cnt);
-				else {
+				else if (sess[i].inb == 1) {
 					V("ncpd: inb echo n=%d\n", cnt);
 					senddata(b+17, cnt, ip->il_link);
+				} else {
+					V("ncpd: data conn n=%d\n", cnt);
+					for (q = 0; q < cnt && q < 60; q++)
+						printf(" %o", b[17+q]&0377);
+					if (cnt)
+						printf("\n");
 				}
 				break;
 			}
@@ -337,6 +344,56 @@ int n;
 					V("ncpd: inb str pending (session %d)\n", i);
 					break;
 				}
+			if (i == NSESS) {
+				/* a bare str: the V6's RELATIVE|DIRECT open (srvrftp's
+				   data connection). A waiting client (ncpc -l) gets
+				   this connection; otherwise an fd-less session.
+				   Answer hhrts (a link of ours) + hhstr + ALL, the
+				   socket fields swapped. */
+				for (i = 0; i < NSESS; i++)
+					if (sess[i].state == S_WAIT)
+						break;
+				if (i == NSESS)
+					for (i = 0; i < NSESS; i++)
+						if (sess[i].state == S_FREE)
+							break;
+				if (i < NSESS) {
+					if (sess[i].state == S_FREE)
+						sess[i].fd = -1;
+					sess[i].state = S_ACT;
+					sess[i].inb = 2;	/* data conn: no echo */
+					sess[i].link = picklink();
+					sess[i].strpending = 0;
+					sess[i].havecls = 0;
+					for (q = 0; q < 8; q++)
+						sess[i].rtsf[q] = b[p + 1 + q];
+					out3[0] = 1;
+					out3[1] = b[p+5];
+					out3[2] = b[p+6];
+					out3[3] = b[p+7];
+					out3[4] = b[p+8];
+					out3[5] = b[p+1];
+					out3[6] = b[p+2];
+					out3[7] = b[p+3];
+					out3[8] = b[p+4];
+					out3[9] = sess[i].link;
+					sendhh(out3, 10);
+					out3[0] = 2;
+					out3[9] = 040;
+					sendhh(out3, 10);
+					out4[0] = 4;
+					out4[1] = sess[i].link;
+					out4[2] = 0;
+					out4[3] = 1;
+					out4[4] = 0;
+					out4[5] = 0;
+					out4[6] = 0;
+					out4[7] = 040;
+					sendhh(out4, 8);
+					V("ncpd: bare str -> data conn link=%d (session %d)\n",
+					    sess[i].link, i);
+				}
+			}
 		}
 		if (op == 1 && dancer < 0 && b[p+9] >= 2 && b[p+9] <= 71) {
 			for (i = 0; i < NSESS; i++)
@@ -464,8 +521,8 @@ char **argv;
 		FD_SET(u, &rfds);
 		maxfd = s > u ? s : u;
 		for (i = 0; i < NSESS; i++) {
-			if ((sess[i].state == S_NEW || sess[i].state == S_ACT) &&
-			    sess[i].fd >= 0) {
+			if ((sess[i].state == S_NEW || sess[i].state == S_ACT ||
+			     sess[i].state == S_WAIT) && sess[i].fd >= 0) {
 				FD_SET(sess[i].fd, &rfds);
 				if (sess[i].fd > maxfd)
 					maxfd = sess[i].fd;
@@ -528,6 +585,13 @@ char **argv;
 					continue;
 				}
 				line[k] = 0;
+				if (line[0] == 'L') {
+					/* data-connection waiter: the next incoming
+					   bare-str connection becomes this session */
+					sess[i].state = S_WAIT;
+					V("ncpd: session %d: data waiter\n", i);
+					continue;
+				}
 				sess[i].lsock = atoi(line);
 				hp = line;
 				while (*hp && *hp != ' ')
@@ -547,6 +611,15 @@ char **argv;
 				sess[i].host[k] = 0;
 				sess[i].state = S_PEND;
 				V("ncpd: session %d: lskt=%d host=%s\n", i, sess[i].lsock, sess[i].host);
+			}
+			if (sess[i].state == S_WAIT && FD_ISSET(sess[i].fd, &rfds)) {
+				k = read(sess[i].fd, cbuf, 600);
+				if (k <= 0) {
+					close(sess[i].fd);
+					sess[i].state = S_FREE;
+					sess[i].fd = -1;
+					continue;
+				}
 			}
 			if (sess[i].state == S_ACT && sess[i].fd >= 0 &&
 			    FD_ISSET(sess[i].fd, &rfds)) {
