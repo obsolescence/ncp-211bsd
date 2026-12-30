@@ -881,5 +881,21 @@ ncpd, whose protocol-0 raw socket is the wildcard and sees every link, printed
 “ncpd: data link=2 n=44” (12 leader + 32 data, as V6's krr_ovhd=4 short leader
 + data). Next: handle il_link != 0 in the daemon.</p>
 
+
+<h2>36. The V6 listener is “Old Telnet server”; the 13 resurfaces; ncpd prints data payload <span class="date">30 Dec 2026</span></h2>
+
+<p>Re-ran the RFC from the 2.11BSD to the V6 with ncpd up: same hhstr answer
+(op 2, fskt 0001, lskt 0000, byte size 040), ncpd logged op=2. On the V6 console
+right after: “Old Telnet server: Open failure.” then “kw_write: write error: 13”
+and “W: wakeup file: 3 2 362 244 0 377 61 40”. So the socket-0001 listener is
+svrtel (ncpp/tel-s/svrtel.c, OLDTLNT: o_lskt = 1, o_server, open("/dev/net/anyhost")).</p>
+
+<p>Looked for the EACCES again: in the V6 tree only ken/fio.c access() sets it;
+the ncpk writes set only ENCP* values (ENCPINV 43 etc.), and trap.c zeroes
+u.u_error at every syscall. wf_ready() returns 0 or ENCPINV. Still unexplained.</p>
+
+<p>ncpd's il_link != 0 branch now prints the first payload bytes too: ldata →
+“ncpd: data link=2 n=44 b12=0 0 0 4”.</p>
+
 </body>
 </html>
