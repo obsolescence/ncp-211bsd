@@ -1848,5 +1848,15 @@ connects /tmp/ncpsock again, sends "S 1", and waits for the next inbound
 connection — one `./teld &` serves V6 logins forever.  Verified: two
 successive tn logins through one teld (the second one `echo SECOND`, then ^D).</p>
 
+
+<h2>70. netstart + /usr/src/NCP-SUITE notes on the 2.11BSD disk <span class="date">30 Dec 2026</span></h2>
+
+<p>Added two convenience files on the 2.11BSD disk (also in bsd211-src/):
+<code>/usr/src/netstart</code> — <code>ifconfig imp0 10.0.0.41; ifconfig imp0 up;
+./ncpd2 &amp;; ./teld &amp;</code> (one command after boot), and
+<code>/usr/src/NCP-SUITE</code> — a plain-text crib of the five commands.
+FTP get/put re-verified after the V6 reboot: get /etc/passwd → 130 bytes,
+put /tmp/up3 up3 → 21 bytes; bye → 231.</p>
+
 </body>
 </html>

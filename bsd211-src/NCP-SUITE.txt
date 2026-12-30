@@ -1,0 +1,13 @@
+NCP suite on 2.11BSD  (30 Dec 2026)
+
+  ./ncpd2 &            the NCP daemon (owns the IMP raw socket, /tmp/ncpsock)
+  ./ncpc 1             telnet to the V6 (10.0.0.40): login: root -> shell
+  ./ftp                FTP client to the V6's srvrftp (Username: ftp, Password: secret)
+  ./sndmsg root        mail to a V6 user (stdin is the message, ends at EOF)
+  ./teld &             inbound telnet server: the V6's "tn 41 1" logs in here
+                       (login: root, the 2.11BSD root password)
+
+  ./netstart           ifconfig imp0 + ncpd2 + teld in one go
+
+Talks to the V6 at 10.0.0.40 through the IMP 41 -> IMP 40 link.
+Sources: ncpd2.c ncpc.c ftp.c sndmsg.c teld.c in /usr/src.

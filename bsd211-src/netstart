@@ -1,0 +1,13 @@
+#!/bin/sh
+# netstart - bring up the NCP side of this 2.11BSD after a boot.
+# (run from /usr/src as root)
+
+ifconfig imp0 10.0.0.41
+ifconfig imp0 up
+
+cd /usr/src
+./ncpd2 &
+sleep 1
+./teld &
+
+echo "ncpd2 + teld started; if the IMP state is not up, restart IMP 41"

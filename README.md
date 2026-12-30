@@ -55,7 +55,7 @@ an srvrftp-compatible server on the 2.11BSD side.
 
 ```
 cd /usr/src
-./ncpd2 &
+./netstart        # ifconfig imp0 + ./ncpd2 & + ./teld &   (see /usr/src/NCP-SUITE)
 ./ncpc 1          # telnet to the V6 at 10.0.0.40 (login: root)
 ./ftp             # FTP to the V6 (ls, get /etc/passwd, put file, ...)
 echo hello | ./sndmsg root    # mail to V6 user root
