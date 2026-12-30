@@ -1816,5 +1816,37 @@ after the flush, so the input then survives):
 back to the V6.  Syslog: <code>login: ROOT LOGIN ON ttyp0</code>.
 The whole cycle works over NCP, host 41 (V6) → host 2 (2.11BSD) socket 1.</p>
 
+
+<h2>69. The suite, smoke-tested; teld re-arms itself; V6 memory caveat <span class="date">30 Dec 2026</span></h2>
+
+<p>Full run after a clean V6 reboot (tb.py down v6 / up v6 / v6boot),
+talking to the V6's own daemons:</p>
+
+<pre>
+telnet (bsd→V6):  ./ncpc 1          → login: root → V6 shell → ls → ^C
+ftp    (bsd→V6):  ./ftp             → 300 greeting → Username: ftp → 330 →
+                                      Password: (the V6 ftp hash is crypt("secret"))
+                                      → 230 User Logged in → ls → 255 SOCK 1029 /
+                                      250 List started / listing (843 bytes) / 252 List completed
+                                      → bye → 231 Toodles, call again
+mail   (bsd→V6):  echo msg | ./sndmsg root → 300 / 350 Enter Mail / 256 Mail Delivered
+telnet (V6→bsd):  teld & ; tn 41 1 → login: root → Password: → 2.11BSD shell →
+                  ls → ^D → tn 41 1 again → login again (no teld restart)
+</pre>
+
+<p>Notes. (1) ncpc is the telnet client of the suite (a line-at-a-time byte
+connection; ncpc lskt [host] is the generic form, ncpc -l the data waiter).
+ntel.c is the older pre-ncpd2 direct-AF_IMPLINK client and not used with the
+daemon.  (2) The V6 runs out of memory after many sessions: <code>ps</code>
+on the V6 says <code>No mem</code> and new connections stop being served
+(no ncw's in its log).  A V6 reboot (down v6 / up v6 / v6boot) clears it.
+(3) An aborted tn session can leave the V6 svrtel listener stuck; the same
+reboot is the remedy.  (4) Default host is 10.0.0.40 (the V6) everywhere.</p>
+
+<p>teld now loops: after a session ends (child killed, pm/ctl closed) it
+connects /tmp/ncpsock again, sends "S 1", and waits for the next inbound
+connection — one `./teld &` serves V6 logins forever.  Verified: two
+successive tn logins through one teld (the second one `echo SECOND`, then ^D).</p>
+
 </body>
 </html>
