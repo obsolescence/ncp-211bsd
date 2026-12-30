@@ -21,7 +21,7 @@ int curlink = 2;	/* data link of this session (from the peer's rts) */
 int strpending = 0;	/* their send-socket str seen; answer with rts once link known */
 char cls[9];		/* CLS to send when the session ends */
 int havecls = 0;
-int verbose = 1;
+int verbose = 0;	/* -v turns on the op dump */
 char buf[600];
 char cbuf[600];
 struct sockaddr_in to, from; int fromlen;
@@ -264,11 +264,15 @@ int c;
 	}
 }
 
-main()
+main(argc, argv)
+int argc;
+char **argv;
 {
 	struct sockaddr_un sa;
 	int u, c, len;
 
+	if (argc > 1 && argv[1][0] == '-' && argv[1][1] == 'v')
+		verbose = 1;
 	s = socket(AF_IMPLINK, SOCK_RAW, 0);
 	if (s < 0) {
 		perror("implink socket");
