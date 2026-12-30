@@ -640,5 +640,25 @@ hhsize[] gives command lengths and net_hosthost.h the opcodes: 0 nop, 1 rts,
 <p>Next: from the 2.11BSD raw socket, send a link-0 HH message to the V6 (bsize=8,
 bcnt=swab(n)) and see what its NCP answers.</p>
 
+
+<h2>23. First NCP dialogue: host-host ECHO → ECHO REPLY from the V6 daemon <span class="date">30 Dec 2026</span></h2>
+
+<p>Built the host-host message on top of the 12-byte long leader: the H316 converter
+turns it into the 4-byte 1822 leader, and right after it: pad1=0, bsize=8, bcnt
+(byte-swapped 16-bit byte count), pad2=0 — the 9-byte host-host leader — then the
+HH command bytes. (A 17-byte attempt got “HH Ldr format”; with pad2 and a command
+byte making it even-length — 18 bytes — it was accepted.)</p>
+
+<p>Then an hheco (9) command with parameter byte 0252. The V6 daemon's hr_eco()
+copies the byte into erp_buf and queues [hhi_erp, byte]; send_pro.c also has rst_buf.
+Our raw socket received, 20 bytes:</p>
+
+<pre>17 0 0 0 7 0 0 50 0 0 0 100 0 10 0 2 0 12 252 0</pre>
+
+<p>— long leader (format 17, DATA, host 0, imp 50₈=40, link 0, il_length 0x0040=64
+bits) then pad1=0, bsize=8, bcnt=2, pad2=0, <b>opcode 12₈ = 10 = hherp</b>, and our
+byte 252₈. First complete NCP host-host exchange between 2.11BSD and V6: echo
+request → echo reply, through the 1822 IMP driver, over the raw AF_IMPLINK socket.</p>
+
 </body>
 </html>
