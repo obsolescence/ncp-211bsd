@@ -75,7 +75,7 @@ char *b;
 int n;
 {
         struct imp_leader *ip;
-        int p, cnt, op;  char out3[16]; char out4[16];
+        int p, cnt, op, q;  char out3[16]; char out4[16];
 
         ip = (struct imp_leader *)b;
         if (ip->il_mtype != 0)
@@ -86,11 +86,11 @@ int n;
                 out4[0] = 4;
                 out4[1] = 2;
                 out4[2] = 0;
-                out4[3] = 1;
+                out4[3] = 012;
                 out4[4] = 0;
                 out4[5] = 0;
-                out4[6] = 0;
-                out4[7] = 040;
+                out4[6] = 2;
+                out4[7] = 0;
                 sendhh(out4, 8);
                 return;
         }
@@ -103,6 +103,11 @@ int n;
                 if (op > 13)
                         return;
                 V("ntel: op=%d\n", op);
+                if (verbose) {
+                        for (q = 0; q < hhsz[op]; q++)
+                                printf(" %o", b[p+q]&0377);
+                        printf("\n");
+                }
                 if (op == 9) {
                         out2[0] = 10;
                         out2[1] = b[p + 1];
@@ -171,12 +176,15 @@ int argc;
 char **argv;
 {
         int n, i;
+        int lsock = 1;
         char *host = "10.0.0.40";
 
         for (i = 1; i < argc; i++) {
                 if (argv[i][0] == '-' && argv[i][1] == 'v')
                         verbose = 1;
-                else
+                else if (argv[i][0] == '-' && argv[i][1] == 's' && i + 1 < argc) {
+                        lsock = atoi(argv[++i]);
+                } else
                         host = argv[i];
         }
         s = socket(AF_IMPLINK, SOCK_RAW, 0);
@@ -196,7 +204,7 @@ char **argv;
         out5[5] = 0;
         out5[6] = 0;
         out5[7] = 0;
-        out5[8] = 1;
+        out5[8] = lsock & 0377;
         out5[9] = 2;
         V("ntel: rfc to %s\n", host);
         sendhh(out5, 10);

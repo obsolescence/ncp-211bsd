@@ -1190,5 +1190,32 @@ hi
 
 <p>Rebuilt in /usr/src (ntel.c 7226 B), tested against a fresh v6boot.</p>
 
+
+<h2>49. ntel -s: the V6's FTP server answers (socket 3) <span class="date">30 Dec 2026</span></h2>
+
+<p>ntel has a socket option now: <code>ntel [-v] [-s N] [host]</code> — the RFC's
+listening socket field. With -s 3 the RFC reaches the V6's srvrftp (srvrdaemon
+listens “to handle server ftp connections to socket 3”):</p>
+
+<pre>ntel: op=1 / 1 0 0 4 0 0 0 0 3 2      (rts: note remote socket 0, telnet had 0o20)
+ntel: rts->str
+ntel: all-1-32
+ntel: op=3
+ntel: op=4 / 4 2 0 12 0 0 2 0
+300 NOSC-SDL Unix Server FTP -- Hello!</pre>
+
+<p>So the whole NCP handshake works for the FTP listener too, and its greeting
+comes through. After USER ftp the V6's kernel answers with an ALL (it read our
+message — sendalloc), but the “330 Enter PASS Command” reply did not arrive
+yet — the allocation/bits accounting (“1 msg 32 bits” per data message in
+ntel, the V6 grants 10 msgs/1024 bits) is the suspect. Tried sending a larger
+ALL per data message (10 msgs, 1024 bits, copying the V6's own grant) — telnet
+still works; FTP USER still silent. Next: look at the reply path (maybe the
+FTP server's netreply blocks in allocation, or the line reaches it but the
+answer needs a bigger grant).</p>
+
+<p>(Noted: with ECHO cleared in ntel, Ctrl-C leaves the console with ECHO off —
+run <code>stty echo</code> after ntel exits, manually for now.)</p>
+
 </body>
 </html>
