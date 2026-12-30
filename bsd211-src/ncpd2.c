@@ -30,6 +30,7 @@ int hhsz[14] = { 1, 10, 10, 9, 8, 4, 8, 2, 2, 2, 2, 12, 1, 1 };
 #define S_NEW 1			/* accepted; request line not read yet */
 #define S_PEND 2		/* request parsed; waiting for the dance */
 #define S_ACT 3			/* link assigned; data flows */
+#define S_INB 4			/* inbound accept in progress (fd = -1) */
 
 struct sess {
 	int fd;
@@ -43,16 +44,13 @@ struct sess {
 	char out6[10];		/* pending answer to the peer's send-socket str */
 	int link;
 	int proplink;		/* link proposed in the RFC (and the zero-str ALL) */
+	int inb;		/* 1 = inbound (server side; no unix client) */
+	int inbphase;		/* 1 A sent, 2 socket number sent */
+	char inbX[4];		/* the initiator's socket bytes */
 };
 struct sess sess[NSESS];
 int dancer = -1;		/* session whose RFC dance is in progress */
 int dance_age = 0;		/* seconds the dance has been waiting */
-int inb_state = 0;		/* inbound (server) connection: 0 idle, 1 A sent, 2 B sent, 3 C sent, 4 open */
-int inb_strpending = 0;
-char inb_out6[10];
-int inb_dlink = 0;		/* the V6's data-connection link (from its rts) */
-char inbX[4];			/* the initiator's socket bytes */
-int inb_link;
 
 char out2[8]; char out3[16]; char out4[16];
 
@@ -127,13 +125,14 @@ int n;
 		}
 		for (i = 0; i < NSESS; i++)
 			if (sess[i].state == S_ACT && sess[i].link == ip->il_link) {
-				write(sess[i].fd, b+17, cnt);
+				if (sess[i].fd >= 0)
+					write(sess[i].fd, b+17, cnt);
+				else {
+					V("ncpd: inb echo n=%d\n", cnt);
+					senddata(b+17, cnt, ip->il_link);
+				}
 				break;
 			}
-		if (i == NSESS && inb_state == 4 && ip->il_link == inb_dlink) {
-			V("ncpd: inb echo n=%d\n", cnt);
-			senddata(b+17, cnt, inb_dlink);
-		}
 		out4[0] = 4;
 		out4[1] = ip->il_link;
 		out4[2] = 0;
@@ -265,100 +264,117 @@ int n;
 		if (op == 11) {
 			V("ncpd: peer err %o %o %o\n", b[p+1]&0377, b[p+2]&0377, b[p+3]&0377);
 		}
-		/* inbound data connection (V6 initiates after the ICP socket-number):
-		   its str -> remember; its rts -> answer (hhrts + hhstr + ALL) */
-		if (op == 2 && dancer < 0 && inb_state == 2 && (b[p+7] | b[p+8]) != 0) {
-			inb_out6[0] = 1;
-			inb_out6[1] = b[p+5];
-			inb_out6[2] = b[p+6];
-			inb_out6[3] = b[p+7];
-			inb_out6[4] = b[p+8];
-			inb_out6[5] = b[p+1];
-			inb_out6[6] = b[p+2];
-			inb_out6[7] = b[p+3];
-			inb_out6[8] = b[p+4];
-			inb_strpending = 1;
-			V("ncpd: inb str pending\n");
+		/* ---- inbound (server) side: the V6's user telnet dials our
+		   socket 1.  One sess[] entry per inbound connection (state
+		   S_INB, fd=-1: no unix client; its data is echoed back).
+		   phase 1: RFC accepted, A sent -> its ALL -> our socket number
+		   phase 2: socket number sent -> its str (save out6), its rts
+		            -> hhrts + hhstr + ALL -> state S_ACT, data flows */
+		if (op == 1 && dancer < 0 && b[p+8] == 1 && b[p+9] >= 2 &&
+		    b[p+9] <= 71) {
+			for (i = 0; i < NSESS; i++)
+				if (sess[i].state == S_FREE)
+					break;
+			if (i < NSESS) {
+				sess[i].state = S_INB;
+				sess[i].fd = -1;
+				sess[i].inb = 1;
+				sess[i].inbphase = 1;
+				sess[i].link = b[p+9];
+				sess[i].strpending = 0;
+				sess[i].havecls = 0;
+				for (q = 0; q < 4; q++)
+					sess[i].inbX[q] = b[p + 1 + q];
+				V("ncpd: inbound rfc -> session %d link=%d\n", i,
+				    sess[i].link);
+				/* A: hhstr - the sockets swapped: the incoming
+				   RFC's socket fields reversed (hr_cpsk on their
+				   side reads bytes 5..8 as its local socket) */
+				out3[0] = 2;
+				out3[1] = b[p+5];
+				out3[2] = b[p+6];
+				out3[3] = b[p+7];
+				out3[4] = b[p+8];
+				out3[5] = b[p+1];
+				out3[6] = b[p+2];
+				out3[7] = b[p+3];
+				out3[8] = b[p+4];
+				out3[9] = 040;
+				sendhh(out3, 10);
+				V("ncpd: inb A sent\n");
+			}
 		}
-		if (op == 1 && dancer < 0 && inb_state == 2 && inb_strpending &&
-		    b[p+9] >= 2 && b[p+9] <= 71) {
-			inb_out6[9] = b[p+9];
-			sendhh(inb_out6, 10);
-			inb_strpending = 0;
-			out3[0] = 2;
-			out3[1] = b[p+5];
-			out3[2] = b[p+6];
-			out3[3] = b[p+7];
-			out3[4] = b[p+8];
-			out3[5] = b[p+1];
-			out3[6] = b[p+2];
-			out3[7] = b[p+3];
-			out3[8] = b[p+4];
-			out3[9] = 040;
-			sendhh(out3, 10);
-			out4[0] = 4;
-			out4[1] = b[p+9];
-			out4[2] = 0;
-			out4[3] = 1;
-			out4[4] = 0;
-			out4[5] = 0;
-			out4[6] = 0;
-			out4[7] = 040;
-			sendhh(out4, 8);
-			inb_dlink = b[p+9];
-			inb_state = 4;
-			V("ncpd: inb data conn open link=%d\n", inb_dlink);
+		if (op == 4 && dancer < 0) {
+			for (i = 0; i < NSESS; i++)
+				if (sess[i].state == S_INB && sess[i].inbphase == 1) {
+					/* their ALL answer to A: the file is in
+					   "socket number wait" (fs_uisnw) - send our
+					   socket number as 4-byte data on the link
+					   (fi_ssn: [0][0][lo][hi]) */
+					out3[0] = 0; out3[1] = 0;
+					out3[2] = 4; out3[3] = 020;
+					senddata(out3, 4, sess[i].link);
+					sess[i].inbphase = 2;
+					V("ncpd: inb socket number sent (session %d)\n", i);
+					break;
+				}
 		}
-		/* ---- inbound (server) side: accept RFC to our socket 1 ---- */
-		if (op == 1 && dancer < 0 && inb_state == 0 && b[p+8] == 1 &&
-		    b[p+9] >= 2 && b[p+9] <= 71) {
-			inb_link = b[p+9];
-			for (q = 0; q < 4; q++)
-				inbX[q] = b[p + 1 + q];
-			V("ncpd: inbound rfc link=%d\n", inb_link);
-			/* A: hhstr - the sockets swapped: the incoming RFC's
-			   socket fields reversed (hr_cpsk on their side reads
-			   bytes 5..8 as its local socket = the last bytes of the
-			   RFC's sender socket) */
-			out3[0] = 2;
-			out3[1] = b[p+5];
-			out3[2] = b[p+6];
-			out3[3] = b[p+7];
-			out3[4] = b[p+8];
-			out3[5] = b[p+1];
-			out3[6] = b[p+2];
-			out3[7] = b[p+3];
-			out3[8] = b[p+4];
-			out3[9] = 040;
-			sendhh(out3, 10);
-			inb_state = 1;
-			V("ncpd: inb A sent\n");
+		if (op == 2 && dancer < 0 && (b[p+7] | b[p+8]) != 0) {
+			for (i = 0; i < NSESS; i++)
+				if (sess[i].state == S_INB && sess[i].inbphase == 2) {
+					/* their data-connection str: the link comes
+					   in the rts next - defer the answer */
+					sess[i].out6[0] = 1;
+					sess[i].out6[1] = b[p+5];
+					sess[i].out6[2] = b[p+6];
+					sess[i].out6[3] = b[p+7];
+					sess[i].out6[4] = b[p+8];
+					sess[i].out6[5] = b[p+1];
+					sess[i].out6[6] = b[p+2];
+					sess[i].out6[7] = b[p+3];
+					sess[i].out6[8] = b[p+4];
+					sess[i].strpending = 1;
+					V("ncpd: inb str pending (session %d)\n", i);
+					break;
+				}
 		}
-		if (op == 4 && inb_state == 1) {
-			/* their ALL answer to A: the file is now in "socket number
-			   wait" (fs_uisnw) - send our socket number as 4-byte data
-			   on the link (fi_ssn: [0][0][lo][hi]) */
-			out3[0] = 0; out3[1] = 0; out3[2] = 4; out3[3] = 020;
-			senddata(out3, 4, inb_link);
-			inb_state = 2;
-			V("ncpd: inb socket number sent\n");
-		}
-		if (op == 1 && dancer < 0 && inb_state == 2 && b[p+9] == inb_link) {
-			/* their rts: send C (our receive-socket rts with the link) */
-			out3[0] = 1; out3[1] = 0; out3[2] = 0; out3[3] = 0; out3[4] = 020;
-			out3[5] = inbX[0]; out3[6] = inbX[1]; out3[7] = inbX[2]; out3[8] = inbX[3];
-			out3[9] = inb_link;
-			sendhh(out3, 10);
-			inb_state = 3;
-			V("ncpd: inb C sent\n");
-		}
-		if (op == 2 && dancer < 0 && inb_state == 3) {
-			/* their hhstr: open; send our ALL */
-			inb_state = 4;
-			V("ncpd: inb open\n");
-			out4[0] = 4; out4[1] = inb_link; out4[2] = 0; out4[3] = 1;
-			out4[4] = 0; out4[5] = 0; out4[6] = 0; out4[7] = 040;
-			sendhh(out4, 8);
+		if (op == 1 && dancer < 0 && b[p+9] >= 2 && b[p+9] <= 71) {
+			for (i = 0; i < NSESS; i++)
+				if (sess[i].state == S_INB && sess[i].inbphase == 2 &&
+				    sess[i].strpending) {
+					/* their rts: hhrts (filling in the link),
+					   hhstr and ALL - the data connection opens */
+					sess[i].out6[9] = b[p+9];
+					sendhh(sess[i].out6, 10);
+					sess[i].strpending = 0;
+					out3[0] = 2;
+					out3[1] = b[p+5];
+					out3[2] = b[p+6];
+					out3[3] = b[p+7];
+					out3[4] = b[p+8];
+					out3[5] = b[p+1];
+					out3[6] = b[p+2];
+					out3[7] = b[p+3];
+					out3[8] = b[p+4];
+					out3[9] = 040;
+					sendhh(out3, 10);
+					out4[0] = 4;
+					out4[1] = b[p+9];
+					out4[2] = 0;
+					out4[3] = 1;
+					out4[4] = 0;
+					out4[5] = 0;
+					out4[6] = 0;
+					out4[7] = 040;
+					sendhh(out4, 8);
+					for (q = 0; q < 8; q++)
+						sess[i].rtsf[q] = b[p + 1 + q];
+					sess[i].link = b[p+9];
+					sess[i].state = S_ACT;
+					V("ncpd: inb data conn open link=%d (session %d)\n",
+					    b[p+9], i);
+					break;
+				}
 		}
 		p += hhsz[op];
 	}
@@ -448,7 +464,8 @@ char **argv;
 		FD_SET(u, &rfds);
 		maxfd = s > u ? s : u;
 		for (i = 0; i < NSESS; i++) {
-			if (sess[i].state == S_NEW || sess[i].state == S_ACT) {
+			if ((sess[i].state == S_NEW || sess[i].state == S_ACT) &&
+			    sess[i].fd >= 0) {
 				FD_SET(sess[i].fd, &rfds);
 				if (sess[i].fd > maxfd)
 					maxfd = sess[i].fd;
@@ -494,6 +511,7 @@ char **argv;
 				} else {
 					sess[i].fd = c;
 					sess[i].state = S_NEW;
+					sess[i].inb = 0;
 					sess[i].strpending = 0;
 					sess[i].havecls = 0;
 					sess[i].link = 0;
@@ -530,7 +548,8 @@ char **argv;
 				sess[i].state = S_PEND;
 				V("ncpd: session %d: lskt=%d host=%s\n", i, sess[i].lsock, sess[i].host);
 			}
-			if (sess[i].state == S_ACT && FD_ISSET(sess[i].fd, &rfds)) {
+			if (sess[i].state == S_ACT && sess[i].fd >= 0 &&
+			    FD_ISSET(sess[i].fd, &rfds)) {
 				k = read(sess[i].fd, cbuf, 600);
 				if (k <= 0) {
 					if (sess[i].havecls) {
