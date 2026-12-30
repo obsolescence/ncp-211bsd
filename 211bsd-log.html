@@ -865,5 +865,21 @@ ncpd: op=2   (the looped-back hhstr)</pre>
 daemon produced in §25 (hhstr: foreign 0,0,0,1, local 0,0,0,0, byte size 32).
 Next: keep connection state per link and look at the data commands (inr/ins/…).</p>
 
+
+<h2>35. After STR: an ALL allocation, and a data message on the connection link <span class="date">30 Dec 2026</span></h2>
+
+<p>Read the V6 daemon's fi_sopn(): once a data socket opens it sends
+hw_all(s_p, nom_mall, nom_ball) — for the ICP socket hw_all(s_p, 1, 32), an ALL
+(op 4) command: [4][link][msgs hi][msgs lo][0][0][bits hi][bits lo]. ncpd now
+sends the same right after its hhstr: ALL with link from the RFC, 1 message,
+32 bits. Loopback test (rfcself): “ncpd: sent 28 / rts-&gt;str / ncpd: sent 26 /
+all-1-32”, then the daemon sees its own hhstr as op=2 and its ALL as op=4.</p>
+
+<p>Then a data message on the new connection: wrote /usr/src/ldata.c — 12-byte
+long leader with il_link=2 plus 32 bytes of payload, sendto to 10.0.0.41 (self).
+ncpd, whose protocol-0 raw socket is the wildcard and sees every link, printed
+“ncpd: data link=2 n=44” (12 leader + 32 data, as V6's krr_ovhd=4 short leader
++ data). Next: handle il_link != 0 in the daemon.</p>
+
 </body>
 </html>
