@@ -92,7 +92,7 @@ int n;
                 V("ntel: data link=%d n=%d\n", ip->il_link, cnt);
                 write(1, b+17, cnt);
                 out4[0] = 4;
-                out4[1] = 2;
+                out4[1] = ip->il_link;
                 out4[2] = 0;
                 out4[3] = 012;
                 out4[4] = 0;

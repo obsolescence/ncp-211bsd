@@ -1360,5 +1360,54 @@ STAT                → 100 No transfer in progress
 probes are still in the V6's srvrftp build at this point; they cost one
 data message per character — to be removed next.)</p>
 
+
+<h2>56. ncpd v0.1: an AF_UNIX front end, and the link-number lesson <span class="date">30 Dec 2026</span></h2>
+
+<p>First a quick check that AF_UNIX works in this 2.11BSD kernel: ustest.c
+(socket / bind / listen / fork / connect / accept on /tmp/usock) — s=3,
+accept c=4, both directions read — fine, and <code>nm /netnix</code> shows
+<code>_unixdomain</code>/<code>_unixsw</code> are linked in.</p>
+
+<p>So <code>ncpd2.c</code> v0.1 (bsd211-src/): the ntel handshake code moved into
+a daemon. It opens the AF_IMPLINK raw socket and listens on an AF_UNIX stream
+socket <code>/tmp/ncpsock</code>. A client (<code>ncpc.c</code>,
+<code>ncpc lskt [host]</code>) connects, sends a request line
+<code>3 10.0.0.40\n</code>, and then <code>ncpd</code> runs ntel's RFC dance and
+proxies bytes: select() on the raw socket and the client socket; data from the
+client → senddata; data from the wire → write(client) and the usual ALL.
+One session at a time (accept → session → close).</p>
+
+<p>First run: telnet (`ncpc 1`) — login root, `echo via ncpd` — works.
+But the second connection in the same boot (`ncpc 3`, FTP) got an ERR
+(hh op 11, code 4) from the V6. Cause: the V6's <code>asn_lnkn()</code> hands
+out the NEXT link number for every connection (it remembers laslnkn) — the
+first connection used link 2, the second one was given link 3. Our answers had
+link numbers hardcoded: the rts answering their send-socket str
+(<code>out6[9] = 2</code>), the ALL after each data message
+(<code>out4[1] = 2</code>) and senddata's <code>il_link = 2</code>. Also,
+nothing ever told the V6 the connection was over (no CLS) — the link stayed
+allocated.</p>
+
+<p>Three fixes in ncpd2.c:</p>
+<ul>
+<li>defer the answer to the peer's send-socket str until its rts arrives
+    (<code>strpending</code>; the rts's last byte is the link) and send the
+    str-answer BEFORE the rts-answer: <code>curl 　link = b[p+9]</code>;
+    <code>out6[9] = b[p+9]</code>;</li>
+<li><code>senddata()</code> uses <code>curlink</code>, and the post-data ALL
+    uses <code>ip->il_link</code>;</li>
+<li>on session end (client closes / Ctrl-C) send CLS (9 bytes:
+    <code>[3]</code> + the two 4-byte socket fields swapped exactly as the
+    rts was).</li>
+</ul>
+
+<p>Re-test: v6boot; <code>./ncpd2 &amp;</code>; <code>./ncpc 1</code> → login
+root → <code>echo via ncpd</code> → Ctrl-C (daemon prints
+"session end -&gt; cls"); <code>./ncpc 3</code> → dance on <b>link 3</b>
+(str pending → rts link=3 → str->rts link=3) → "300 … Hello!" →
+<code>USER ftp</code> → <b>330 Enter PASS Command</b> → <code>HELP</code> →
+the command list → Ctrl-C → cls. FTP over the daemon works on the
+second-hand link number.</p>
+
 </body>
 </html>
