@@ -817,5 +817,23 @@ That is exactly the impsrc that recvfrom hands up: the “from” address of a r
 DATA message is garbage (explains 0,024400). Next: print ifp / if_addrlist there to
 see which pointer is wrong.</p>
 
+
+<h2>33. Root cause of the bad recvfrom address: if_acc.c passes &sc->acc_if to if_rubaget <span class="date">30 Dec 2026</span></h2>
+
+<p>The extra printf named the suspect: good calls show p=6160 al=41410 sf=2;
+the impintr path shows p=5724 al=13042 sf=0. 5724 is &acc_softc[0].acc_if —
+the address of the pointer field, not the ifnet. In pdpif/if_acc.c:362
+accrint() does if_rubaget(&sc-&gt;acc_ifuba, len, 0, &amp;sc-&gt;acc_if); and
+if_rubaget (if_uba.c) stores its ifp argument into the mbuf:
+*(mtod(m, struct ifnet **)) = ifp. So the mbuf carries &amp;sc-&gt;acc_if instead
+of sc-&gt;acc_if; impinput/impintr take it as struct ifnet * → if_addrlist garbage →
+imp_leader_to_addr reads sin_addr 0 → impsrc (and so recvfrom's from) is wrong.</p>
+
+<p>Fix: pass sc-&gt;acc_if (drop the &amp;), rebuild, reboot. Now every l2a line shows
+p=6160 al=41410 sf=2 a=12 24400 f=5000 51, and ncpd prints “fam=3 ad=12 24400”
+(10.0.0.41). ncpd is back to replying to the sender's address: selfeco →
+op=9 → “ncpd: sent 20” → the hherp comes back → “ncpd: op=10”. recvfrom
+addressing is correct end-to-end.</p>
+
 </body>
 </html>
