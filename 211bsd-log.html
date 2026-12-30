@@ -897,5 +897,37 @@ u.u_error at every syscall. wf_ready() returns 0 or ENCPINV. Still unexplained.<
 <p>ncpd's il_link != 0 branch now prints the first payload bytes too: ldata →
 “ncpd: data link=2 n=44 b12=0 0 0 4”.</p>
 
+
+<h2>37. A full NCP dance with the V6: RFC → STR → ALL → socket number → data RFC → STR <span class="date">30 Dec 2026</span></h2>
+
+<p>Gave ncpd the client side: at startup it now sends an hhrts to the V6 (to =
+10.0.0.40, lskt 0,0,0,1, link 2 — sent to `to` via a from=to copy), and on
+receiving an hhstr (op 2) it sends ALL (link 2, 1 msg, 32 bits). With a freshly
+booted V6 (tb.py down/up v6 + v6boot: smalldaemon, ftpsvr, svrtel, srvrtelnet)
+the whole host-host sequence ran by itself:</p>
+
+<pre>ncpd: rfc to v6 / sent 28
+ncpd: op=2 / sent 26 / str-&gt;all            (V6's hhstr → our ALL)
+ncpd: data link=2 n=22 0 40 0 1 0 0 0 4 20 0   (V6's 10-byte socket-number message)
+ncpd: hh cnt=29  → op=2 ; op=1 rts f=0 0 4 20 l=0 0 0 3 lnk=2 ; op=3
+ncpd: sent 28 / rts-&gt;str ; sent 26 / all-1-32  (we accept the data RFC)
+ncpd: op=4                                   (V6's ALL on the data socket)</pre>
+
+<p>Decoded: the V6's fi_ssn sent its socket base (bytes 4,20 = 04020) as 4 data
+bytes after its leader; the hhrts it then sent asks for our data socket
+0003 (= our ICP socket 0001 + 2, skt_off 2) from its socket 0,0,4,20 on link 2.
+ncpd now accepts lskt 0003 too (was 1 only) and answers hhstr + ALL. The V6
+answered with its own ALL (the fi_sopn send-socket path).</p>
+
+<h2>38. Then the V6 closes: two CLS, “Old Telnet server: Open failure.”, kw_write 13 again <span class="date">30 Dec 2026</span></h2>
+
+<p>Right after the V6's ALL: two CLS (op 3) arrive; the V6 console shows
+“Old Telnet server: Open failure.” and again “kw_write: write error: 13” with
+“W: wakeup file: 3 2 352 244 0 377 61 40” (kw_rdy code 061₈ = 49 = EDAEIO, the
+premature-close error). A test data message on link 2 (lsend.c: 12-byte leader
+il_link=2 + “hello\r\n” to 10.0.0.40, sendto=20, RFNM back) got no answer —
+the connection was already being torn down. The 13 is back in the very same
+spot: the daemon's write() of a kw_rdy to /dev/ncpkernel fails with EACCES.</p>
+
 </body>
 </html>
