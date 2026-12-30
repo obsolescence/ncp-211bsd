@@ -691,5 +691,19 @@ got an answer in 28 bytes: leader, pad1=0, bsize=8, bcnt=10, pad2=0, then an
 the daemon answers our receiver-to-sender RFC with a sender-to-receiver RFC whose
 sockets are swapped and byte size 32. NCP connection setup is now really under way.</p>
 
+
+<h2>26. The RFC matched a listener on the V6; ALL on link 2 still says no such socket <span class="date">30 Dec 2026</span></h2>
+
+<p>The hhstr answer was rfc_slsn(): our RFC matched a socket in LISTEN state.
+rfc_util() set it ss_open, hw_rfc() sent the answering RFC, and fi_sopn() passed it
+to the file level. V6 console meanwhile shows daemon log lines “kw_write: write
+error: 13” and “W: wakeup file: 3 2 352 244 0 377 61 40” — the notification side.</p>
+
+<p>Then an hh ALL with link 2 (the link we put in our rfc) got hherr/hhe_nxs again
+(30 bytes, our 8-byte command echoed) — the open socket isn't found by
+hl_find(host | (link|0200)<<8). Also “IMP:HH Ldr format” prints have restarted on
+the V6 console, a few per second — something (likely the woken listener) is still
+mis-speaking HH.</p>
+
 </body>
 </html>
