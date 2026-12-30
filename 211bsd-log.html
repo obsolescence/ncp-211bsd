@@ -1217,5 +1217,27 @@ answer needs a bigger grant).</p>
 <p>(Noted: with ECHO cleared in ntel, Ctrl-C leaves the console with ECHO off —
 run <code>stty echo</code> after ntel exits, manually for now.)</p>
 
+
+<h2>50. Cold-start rehearsal: the README recipe from all-nodes-down <span class="date">30 Dec 2026</span></h2>
+
+<p>Stopped all four nodes (imp1 imp2 v6 bsd) — checked there were no leftover
+simh processes and the UDP ports were free — then followed the README recipe:</p>
+
+<pre>python3 testbed/tb.py up imp1 imp2 v6
+python3 testbed/tb.py v6boot
+python3 testbed/tb.py up bsd
+… login: root
+# ifconfig imp0 10.0.0.41      (impnoops; 'imp0: interface reset' seen, Ipkts 5 Opkts 6)
+# ifconfig imp0 up
+# cd /usr/src; ./ntel
+… login: root
+# echo it works
+it works
+#</pre>
+
+<p>So the recipe works from a cold start without the imp2 restart this time (the
+fresh IMP already sends its NOOPs after ifconfig). “ping 10.0.0.40” goes out
+(no ENETDOWN); no reply, as expected — the V6 is NCP, not IP.</p>
+
 </body>
 </html>
