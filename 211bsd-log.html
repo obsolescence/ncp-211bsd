@@ -705,5 +705,19 @@ hl_find(host | (link|0200)<<8). Also “IMP:HH Ldr format” prints have restart
 the V6 console, a few per second — something (likely the woken listener) is still
 mis-speaking HH.</p>
 
+
+<h2>27. Host numbers: /usr/net/hnames says V6 40, BSD211 41 <span class="date">30 Dec 2026</span></h2>
+
+<p>Read /usr/net/hnames off the V6 disk: “V6 40” and “BSD211 41” — the 8-bit NCP host
+number is the IMP number. The daemon's own log confirms it for our traffic:
+“hw_err: hh err detected;message” followed by “0 51 0 0” — type 0, host 051₈=41. The
+V6 kernel (ncpk) derives that host byte from the 1822 leader's imp field, so the
+daemon files our sockets under host 41, not 0.</p>
+
+<p>Also read hr_cpsk(): the RFC/cls command is [op][4-byte foreign][4-byte local]
+[lnk/bytesize]; the first two bytes of the local socket must be zero, and only its
+last two bytes are the socket number. The hhstr we got back (foreign 0001, local
+0000) came from a wildcard/general listen matched via rfc_glsn.</p>
+
 </body>
 </html>
