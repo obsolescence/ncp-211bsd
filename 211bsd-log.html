@@ -660,5 +660,23 @@ bits) then pad1=0, bsize=8, bcnt=2, pad2=0, <b>opcode 12₈ = 10 = hherp</b>, an
 byte 252₈. First complete NCP host-host exchange between 2.11BSD and V6: echo
 request → echo reply, through the 1822 IMP driver, over the raw AF_IMPLINK socket.</p>
 
+
+<h2>24. RST→RRP and ALL→ERR from the V6 daemon <span class="date">30 Dec 2026</span></h2>
+
+<p>Reset: sent hhrst (opcode 12, 1 byte) → got 18 bytes back: leader + pad1=0,
+bsize=8, bcnt=1, pad2=0, opcode 15₈=13 = hhrp (reset reply) — the daemon's hr_rst()
+ran h_dead() (cleared its tables for our host) and queued rrp_buf[1]={hhi_rrp}.</p>
+
+<p>Allocate: sent hh ALL (opcode 4, 8 bytes: 4 1 0 1 0 1 0 1 — link 1, three 16-bit
+counts) → 30 bytes back: leader, pad1=0, bsize=8, bcnt=014₈=12, pad2=0, opcode
+013₈=11 = hherr, error code 4 = hhe_nxs (“request on non-existent socket”), then our
+8-byte command echoed + zeros. hr_all(): hl_find(host | (link|0200)<<8) found no
+socket → hw_err(hhe_nxs).</p>
+
+<p>So both the reset handshake and the error path work through the V6 daemon's
+hr_proc table. Next: an hhrts/hhstr (RFC) — the daemon checks socket polarity (low
+bit of the socket number must differ between the two sockets and match the opcode),
+link 2–71 for rts / byte size multiple of 8 for str, then get_skt().</p>
+
 </body>
 </html>
