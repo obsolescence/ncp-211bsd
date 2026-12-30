@@ -1172,5 +1172,23 @@ output: all the way a telnet session should look. The file was moved to the
 the “ifconfig imp0 10.0.0.41 then ifconfig imp0 up”, restart imp2, reboot V6
 after a failed dance, and stale-simh notes), and the bsd211-src/ layout.</p>
 
+
+<h2>48. ntel: local echo off — the session looks like a real telnet <span class="date">30 Dec 2026</span></h2>
+
+<p>The console used to double-echo: the 2.11BSD console echoes what you type and
+then the V6's tty echoes it again. ntel now clears ECHO on its stdin in the
+child (gtty/stty, struct sgttyb, &lt;sgtty.h&gt;) before reading: the only echo
+left is the V6's, exactly like a real telnet client.</p>
+
+<pre># ./ntel
+
+login: root
+# echo hi
+^L
+hi
+#</pre>
+
+<p>Rebuilt in /usr/src (ntel.c 7226 B), tested against a fresh v6boot.</p>
+
 </body>
 </html>

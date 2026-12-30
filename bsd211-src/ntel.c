@@ -10,6 +10,7 @@
 #include <netinet/in.h>
 #include <netimp/if_imp.h>
 #include <stdio.h>
+#include <sgtty.h>
 
 u_long inet_addr();
 int s;
@@ -202,6 +203,11 @@ char **argv;
         if (fork() == 0) {
                 char line[200];
                 int k;
+                struct sgttyb sg;
+                if (gtty(0, &sg) == 0) {
+                        sg.sg_flags &= ~ECHO;
+                        stty(0, &sg);
+                }
                 for (;;) {
                         k = read(0, line, 200);
                         if (k < 1)
