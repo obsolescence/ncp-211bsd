@@ -1730,5 +1730,45 @@ with testbed/tools/paste_to_bsd.py (appends the quasi-mandatory space after
 a line ending in ';', waits until the pane goes quiet, ^D, waits for the
 '#' prompt — the console is too slow for fixed sleeps on a 17 KB file).</p>
 
+
+<h2>66. Mail: a sndmsg for 2.11BSD — network mail to a V6 user through the FTP server's MAIL command <span class="date">30 Dec 2026</span></h2>
+
+<p>The V6's own mailer (ncpp/mail/mailer.c) is an SMTP-like daemon that
+connects to the target host's <b>socket 3</b> (the FTP server!) and talks
+MLFL: read the 300 greeting, send <code>mail &lt;user&gt;</code>, get
+<code>350 Enter Mail, end by a line with only '.'</code>, send the text,
+send <code>.</code>, get <code>256 Mail Delivered</code>.  srvrftp.c's mail()
+writes the message to a temp file and runs /bin/sndmsg on it.  I tested
+that path with the new client: <code>sndmsg root</code> (bsd211-src/sndmsg.c)
+connects to lskt 3, reads the greeting, sends "mail root", reads 350,
+copies stdin lines, ends with "." → "256 Mail Delivered"; on the V6
+<code>/.mail</code> showed the message and the login shell said
+<code>[you have new mail]</code>.  No login needed (mail is above the
+login fence in srvrftp's command table).</p>
+
+<h2>67. teld: an inbound telnet server on 2.11BSD (V6 tn 41 1 → login) <span class="date">30 Dec 2026</span></h2>
+
+<p>ncpd2 grew a listener state: a client sends "S 1\n" → S_LISTEN; an
+inbound RFC to lskt 1 now hands its fd to the listener (S_INB → ... →
+S_ACT) instead of an fd-less echo.  teld.c: connect /tmp/ncpsock, "S 1\n",
+wait for the first net bytes (anything written while S_LISTEN is swallowed
+by ncpd's listener read — the request-line read now goes one byte at a
+time up to the newline), then open /dev/ptyp0, fork, child drops the
+console ctty (open /dev/tty, TIOCNOTTY), opens /dev/ttyp0, vhangup and
+reopens so the pty becomes its controlling terminal (the 2.11BSD telnetd
+pty recipe, minus setsid — this libc has no setsid), dup2 0/1/2,
+exec /bin/login; parent shuttles bytes between the ncpsock fd and the pty
+master (CR filtered: the V6 tn turns CR into CR LF and login would get
+"root\r").</p>
+
+<p>State: <b>V6 tn 41 1 → bsd login: prompt appears over NCP</b> (and
+Password: after typing root).  Password still ends in "Login incorrect"
+although getpwnam("root") now gives the hash mPX8Gir1IO8tc =
+crypt("Secret99","mP") (pwtest.c verified) and passwd was used to set it
+(the passwd DB /etc/passwd.dir/.pag + master.passwd are updated).
+nextпроблема suspected in login's getpass reading /dev/tty — the ctty
+question? (fstat rdev of /dev/tty fd = 9,0, not the pty's 11,0 — though on
+this OS /dev/tty may always report 9,0).  To be continued.</p>
+
 </body>
 </html>

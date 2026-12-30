@@ -1,0 +1,161 @@
+/* teld - inbound telnet server for 2.11BSD over ncpd2
+ *
+ *   usage: teld [lskt]        (default lskt 1)
+ *
+ * Connects to /tmp/ncpsock and sends "S <lskt>\n": ncpd2 hands any inbound
+ * NCP connection for that socket (the V6's `tn 41 1` user telnet) to this
+ * fd.  teld opens a pty, runs /bin/login on the slave and shuttles bytes
+ * between the NCP connection and the pty master.  The V6 tn is a raw byte
+ * pipe (no telnet option negotiation), so no protocol handling is needed.
+ */
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/time.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <stdio.h>
+#include <string.h>
+#include <signal.h>
+#include <fcntl.h>
+
+int ctl;
+char buf[1024];
+
+conn()
+{
+	int fd;
+	struct sockaddr_un sa;
+
+	fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) {
+		perror("socket");
+		exit(1);
+	}
+	sa.sun_family = AF_UNIX;
+	strcpy(sa.sun_path, "/tmp/ncpsock");
+	if (connect(fd, &sa, sizeof(sa)) < 0) {
+		perror("connect");
+		exit(1);
+	}
+	return fd;
+}
+
+main(argc, argv)
+int argc;
+char **argv;
+{
+	int pm, ps, n, k, child, i, j, m;
+	char req[40];
+	char cbuf[1024];
+	fd_set rf;
+	struct timeval tv;
+
+	if (argc > 1)
+		sprintf(req, "S %s\n", argv[1]);
+	else
+		strcpy(req, "S 1\n");
+	ctl = conn();
+	write(ctl, req, strlen(req));
+
+	/* ncpd swallows anything written while the session is still only a
+	   listener (S_LISTEN) entry: wait for the first bytes from the V6
+	   (the user's first typing) before starting login, or its prompt
+	   would be lost. */
+	n = read(ctl, buf, sizeof(buf));
+	if (n <= 0)
+		exit(0);
+
+	pm = open("/dev/ptyp0", 2);
+	if (pm < 0) {
+		perror("/dev/ptyp0");
+		exit(1);
+	}
+	child = fork();
+	if (child == 0) {
+		setpgrp();
+		close(pm);
+		/* the 2.11BSD telnetd pty setup: drop the console controlling
+		   tty (TIOCNOTTY on /dev/tty), then open the slave - it
+		   becomes our controlling terminal (login's getpass wants
+		   /dev/tty to be the pty, not the console) */
+		ps = open("/dev/tty", 2);
+		fprintf(stderr, "teld child: tty %d\n", ps);
+		if (ps >= 0) {
+			fprintf(stderr, "teld child: notty %d\n", ioctl(ps, TIOCNOTTY, 0));
+			close(ps);
+		}
+		ps = open("/dev/ttyp0", 2);
+		fprintf(stderr, "teld child: slave %d\n", ps);
+		if (ps < 0) {
+			perror("/dev/ttyp0");
+			exit(1);
+		}
+		/* telnetd does this before re-opening the slave: vhangup the
+		   tty so the reopened slave can become our controlling tty
+		   (a fresh pty still carries the previous session's pgrp) */
+		signal(SIGHUP, SIG_IGN);
+		vhangup();
+		signal(SIGHUP, SIG_DFL);
+		ps = open("/dev/ttyp0", 2);
+		fprintf(stderr, "teld child: slave2 %d\n", ps);
+		if (ps < 0) {
+			perror("/dev/ttyp0");
+			exit(1);
+		}
+		dup2(ps, 0);
+		dup2(ps, 1);
+		dup2(ps, 2);
+		if (ps > 2)
+			close(ps);
+		{
+			int t3;
+			struct stat sb1, sb2;
+
+			t3 = open("/dev/tty", 2);
+			fstat(t3, &sb2);
+			fstat(0, &sb1);
+			fprintf(stderr, "teld child: tty3 %d rdev %o vs %o\n",
+			    t3, sb2.st_rdev, sb1.st_rdev);
+		}
+		execl("/bin/login", "login", 0);
+		execl("/bin/sh", "sh", 0);
+		perror("exec");
+		exit(1);
+	}
+	write(pm, buf, n);	/* the first chunk from the V6 */
+	for (;;) {
+		FD_ZERO(&rf);
+		FD_SET(ctl, &rf);
+		FD_SET(pm, &rf);
+		tv.tv_sec = 3600;
+		tv.tv_usec = 0;
+		n = select((pm > ctl ? pm : ctl) + 1, &rf, 0, 0, &tv);
+		if (n <= 0)
+			break;
+		if (FD_ISSET(ctl, &rf)) {
+			k = read(ctl, buf, sizeof(buf));
+			fprintf(stderr, "teld: ctl %d\n", k);
+			if (k <= 0)
+				break;
+			/* the V6 tn sends CR LF for a newline (it duplicates a
+			   CR into CR LF): drop the CRs or login sees "root\r"
+			   as the user name and never matches /etc/passwd */
+			j = 0;
+			for (m = 0; m < k; m++)
+				if (buf[m] != '\r')
+					cbuf[j++] = buf[m];
+			if (j)
+				write(pm, cbuf, j);
+		}
+		if (FD_ISSET(pm, &rf)) {
+			k = read(pm, buf, sizeof(buf));
+			fprintf(stderr, "teld: pm %d\n", k);
+			if (k <= 0)
+				break;
+			write(ctl, buf, k);
+		}
+	}
+	kill(child, 9);
+	exit(0);
+}

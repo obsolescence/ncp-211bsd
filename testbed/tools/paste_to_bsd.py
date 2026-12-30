@@ -54,7 +54,7 @@ def wait_prompt(timeout=60):
     t0 = time.time()
     while time.time() - t0 < timeout:
         time.sleep(1)
-        if lastline() == '#':
+        if lastline().startswith('#'):
             return True
     return False
 
@@ -72,7 +72,7 @@ def main():
     pastefile = local + '.paste'
     open(pastefile, 'w').write(''.join(out))
 
-    if lastline() != '#':
+    if not lastline().startswith('#'):
         print('paste_to_bsd: prompt not visible, last line:', repr(lastline()))
         sys.exit(1)
     tmux('send-keys', '-t', TARGET, 'cat > ' + remote, 'Enter')

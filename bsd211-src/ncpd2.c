@@ -32,6 +32,7 @@ int hhsz[14] = { 1, 10, 10, 9, 8, 4, 8, 2, 2, 2, 2, 12, 1, 1 };
 #define S_ACT 3			/* link assigned; data flows */
 #define S_INB 4			/* inbound accept in progress (fd = -1) */
 #define S_WAIT 5		/* client waiting for an incoming data conn */
+#define S_LISTEN 6		/* client serving inbound connections to lskt */
 
 struct sess {
 	int fd;
@@ -279,12 +280,21 @@ int n;
 		            -> hhrts + hhstr + ALL -> state S_ACT, data flows */
 		if (op == 1 && dancer < 0 && b[p+8] == 1 && b[p+9] >= 2 &&
 		    b[p+9] <= 71) {
+			/* a listener client ("S 1") gets the connection;
+			   without one it is an fd-less echo session */
 			for (i = 0; i < NSESS; i++)
-				if (sess[i].state == S_FREE)
+				if (sess[i].state == S_LISTEN &&
+				    sess[i].lsock == (b[p+8] & 0377))
 					break;
+			if (i == NSESS) {
+				for (i = 0; i < NSESS; i++)
+					if (sess[i].state == S_FREE)
+						break;
+				if (i < NSESS)
+					sess[i].fd = -1;
+			}
 			if (i < NSESS) {
 				sess[i].state = S_INB;
-				sess[i].fd = -1;
 				sess[i].inb = 1;
 				sess[i].inbphase = 1;
 				sess[i].link = b[p+9];
@@ -434,6 +444,12 @@ int n;
 					sendhh(out4, 8);
 					for (q = 0; q < 8; q++)
 						sess[i].rtsf[q] = b[p + 1 + q];
+					sess[i].cls[0] = 3;
+					for (q = 0; q < 4; q++) {
+						sess[i].cls[1 + q] = b[p + 5 + q];
+						sess[i].cls[5 + q] = b[p + 1 + q];
+					}
+					sess[i].havecls = 1;
 					sess[i].link = b[p+9];
 					sess[i].state = S_ACT;
 					V("ncpd: inb data conn open link=%d (session %d)\n",
@@ -569,7 +585,8 @@ char **argv;
 		maxfd = s > u ? s : u;
 		for (i = 0; i < NSESS; i++) {
 			if ((sess[i].state == S_NEW || sess[i].state == S_ACT ||
-			     sess[i].state == S_WAIT) && sess[i].fd >= 0) {
+			     sess[i].state == S_WAIT ||
+			     sess[i].state == S_LISTEN) && sess[i].fd >= 0) {
 				FD_SET(sess[i].fd, &rfds);
 				if (sess[i].fd > maxfd)
 					maxfd = sess[i].fd;
@@ -624,8 +641,23 @@ char **argv;
 		}
 		for (i = 0; n > 0 && i < NSESS; i++) {
 			if (sess[i].state == S_NEW && FD_ISSET(sess[i].fd, &rfds)) {
-				k = read(sess[i].fd, line, 110);
-				if (k <= 0) {
+				int n2;
+
+				/* one byte at a time up to the newline: a client
+				   may already have written session data after the
+				   request line (teld's pty prompt) - a bulk read
+				   would swallow it */
+				k = 0;
+				for (;;) {
+					n2 = read(sess[i].fd, &line[k], 1);
+					if (n2 <= 0)
+						break;
+					if (line[k] == '\n')
+						break;
+					if (k < 100)
+						k++;
+				}
+				if (n2 <= 0) {
 					close(sess[i].fd);
 					sess[i].state = S_FREE;
 					sess[i].fd = -1;
@@ -637,6 +669,15 @@ char **argv;
 					   bare-str connection becomes this session */
 					sess[i].state = S_WAIT;
 					V("ncpd: session %d: data waiter\n", i);
+					continue;
+				}
+				if (line[0] == 'S') {
+					/* server listener: inbound connections to
+					   this lskt come to this client */
+					sess[i].lsock = atoi(line + 1);
+					sess[i].state = S_LISTEN;
+					V("ncpd: session %d: listener lskt=%d\n", i,
+					    sess[i].lsock);
 					continue;
 				}
 				sess[i].lsock = atoi(line);
@@ -659,7 +700,9 @@ char **argv;
 				sess[i].state = S_PEND;
 				V("ncpd: session %d: lskt=%d host=%s\n", i, sess[i].lsock, sess[i].host);
 			}
-			if (sess[i].state == S_WAIT && FD_ISSET(sess[i].fd, &rfds)) {
+			if ((sess[i].state == S_WAIT ||
+			     sess[i].state == S_LISTEN) &&
+			    FD_ISSET(sess[i].fd, &rfds)) {
 				k = read(sess[i].fd, cbuf, 600);
 				if (k <= 0) {
 					close(sess[i].fd);
@@ -681,6 +724,8 @@ char **argv;
 					sess[i].fd = -1;
 					continue;
 				}
+				V("ncpd: sess %d up n=%d link=%d\n", i, k,
+				    sess[i].link);
 				senddata(cbuf, k, sess[i].link);
 			}
 		}
