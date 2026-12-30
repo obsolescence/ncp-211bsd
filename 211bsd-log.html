@@ -1578,5 +1578,42 @@ a real message; it still appears with all IMP simulators stopped (so it is
 local to the V6 kernel/sim). Left as-is: harmless, but it floods the console
 and makes screendumps unreadable.</p>
 
+
+<h2>62. ncpd2: inbound connections in the session table — restart-free accepts, clean CLS, inbound+outbound together <span class="date">30 Dec 2026</span></h2>
+
+<p>The inbound handshake was a set of globals (inb_state, inb_dlink, ...):
+after one inbound connection opened, a second inbound RFC was ignored until
+the daemon was restarted, and a finished one never cleared. Now every
+inbound connection takes a sess[] slot like any other session:</p>
+
+<ul>
+<li>new state <code>S_INB</code> (fd = -1: no unix client; its data is echoed
+back instead of written). phase 1: RFC accepted, A (swapped hhstr) sent →
+their ALL → our 4-byte socket number → phase 2 → their str (saved in out6),
+their rts → hhrts + hhstr + ALL → state S_ACT, link = the rts link.</li>
+<li>the peer's CLS (matched on the stored rts bytes) frees the slot; the
+CLS bytes of the second socket are ignored afterwards.</li>
+<li>select() skips fd &lt; 0 (FD_SET / FD_ISSET guards), the unix-client
+reading loop only runs for sessions with a real fd.</li>
+</ul>
+
+<p>Test run on the same daemon without restarting it: tn → Open → "</p>
+<pre>ncpd: inbound rfc -> session 0 link=4
+ncpd: inb A sent
+ncpd: inb socket number sent (session 0)
+ncpd: inb str pending (session 0)
+ncpd: inb data conn open link=5 (session 0)
+ncpd: inb echo n=1 / n=6 ...      (echo "hello" back - appears twice on the V6 console)
+ncpd: peer cls -> session 0 closed      (^\ quits tn)
+ncpd: inbound rfc -> session 0 link=6   (tn again, same slot) ... open link=7 ... echo ok</pre>
+
+<p>Then, with the inbound tn still open, an outbound ncpc 1 (the V6's svrtel:
+<code>(sleep 1; echo root; sleep 3; echo echo X1; sleep 4) | ./ncpc 1 &lt;
+/tmp/o1 &amp;</code>) ran at the same time — session 1 got its own link, the login
+worked (login: root, # echo X1 → X1), and the inbound session's echo kept
+working afterwards (session 0 on link 7). Also fixed fsedit.write_file_data
+to reuse the existing block pointers (a same-size rewrite no longer leaks
+the file's blocks — that's what had eaten the V6 disk's free list).</p>
+
 </body>
 </html>
