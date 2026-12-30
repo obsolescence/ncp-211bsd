@@ -621,5 +621,24 @@ interface reset”, and the fake-host flood is gone.</p>
 host 40 yet). The full raw-socket path — sendto → 1822 → IMP → control message →
 impinput → impintr → raw_input → rawintr → recv — works end to end.</p>
 
+
+<h2>22. RFNM: the message really goes through; and the V6 NCP host-host leader <span class="date">30 Dec 2026</span></h2>
+
+<p>A bit later the same test: sendto=21 and the console prints “in mt=5 h=0 st=3 dc=2”
+— the RFNM. The IMP accepted our 1822 message and delivered it to host 0 of IMP 40
+(the V6). RFNM never reaches the raw socket (driver case: goto drop), so a raw
+sender gets no completion message — expected.</p>
+
+<p>Read the V6 side (NOSC “Network Unix” sources): the NCP is kernel-resident
+(/dev/net/HOST, ncpk/). Messages on link 0 are the host-host protocol; the leader
+is a 4-byte 1822 leader followed by: pad1 (must be 0), bsize, bcnt —
+impio.c: “if (imp.bsize!=8 || (c=swab(imp.bcnt))>120)” → “HH Ldr format”.
+hhsize[] gives command lengths and net_hosthost.h the opcodes: 0 nop, 1 rts,
+2 str, 3 cls, 4 allocate (8 bytes), 5 gvb, 6 ret, 7 inr, 8 ins, 9 echo,
+10 echo reply, 11 err, 12 reset, 13 reset reply.</p>
+
+<p>Next: from the 2.11BSD raw socket, send a link-0 HH message to the V6 (bsize=8,
+bcnt=swab(n)) and see what its NCP answers.</p>
+
 </body>
 </html>
