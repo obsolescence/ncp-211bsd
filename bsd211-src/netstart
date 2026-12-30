@@ -9,5 +9,6 @@ cd /usr/src
 ./ncpd2 &
 sleep 1
 ./teld &
+./ftpd &
 
-echo "ncpd2 + teld started; if the IMP state is not up, restart IMP 41"
+echo "ncpd2 + teld + ftpd started; if the IMP state is not up, restart IMP 41"

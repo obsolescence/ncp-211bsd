@@ -27,6 +27,8 @@ Everything runs in user space over one daemon on the 2.11BSD side:
   ./sndmsg user [host]  network mail to a V6 user (srvrftp MAIL command)
   ./teld [lskt]         inbound telnet server on lskt 1: runs /bin/login
                         on a pty (the V6 `tn 41 1` logs in)
+  ./ftpd                inbound FTP server on lskt 3 for the V6's userftp
+                        and mailer: RETR/STOR (get/put) + MAIL
 
 (ntel.c is the older direct-AF_IMPLINK telnet client from before ncpd2;
 it does its own NCP handshake and does not go through the daemon.)
@@ -46,10 +48,9 @@ What works end to end on the test bed (2.11BSD host 41 ↔ Unix V6 host 40):
   `mail <user>`, writes the message to `.` and gets `256 Mail Delivered`
   (the V6 srvrftp runs /bin/sndmsg; the message lands in the V6 user's
   /.mail).
-
-Not yet done: an FTP server / mail inbound (V6 → 2.11BSD) — the V6's
-mailer delivers through a remote FTP server's MAIL command, so that needs
-an srvrftp-compatible server on the 2.11BSD side.
+- **ftp in** — the V6's userftp (`ftp BSD211` → `log`): `get` (RETR) and
+  `put` (STOR) against ftpd; **mail in** — `MAIL user` → 350 → text →
+  `.` → 256 Mail Delivered, appended to /usr/spool/mail/<user>.
 
 ### Usage (2.11BSD console, after boot + imp0 up)
 
@@ -127,8 +128,7 @@ to finish and check `/unix` `/netnix` sizes (an interrupted install once left
 
 ## Next
 
-- an FTP server on 2.11BSD (srvrftp-compatible: lskt 3, SOCK data conns,
-  MAIL) → inbound FTP and inbound mail from the V6;
-- start `ncpd2` and `teld` from /etc/rc at boot;
+- start `ncpd2`, `teld` and `ftpd` from /etc/rc at boot (netstart does them);
+- smaller things: ASCII CRLF translation in ftpd, LIST/STAT for the V6 client;
 - the AF_UNIX fd protocol is our own (not the V6 /dev/net); the stock V6
   network programs are not used.

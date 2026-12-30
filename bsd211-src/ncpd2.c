@@ -33,6 +33,7 @@ int hhsz[14] = { 1, 10, 10, 9, 8, 4, 8, 2, 2, 2, 2, 12, 1, 1 };
 #define S_INB 4			/* inbound accept in progress (fd = -1) */
 #define S_WAIT 5		/* client waiting for an incoming data conn */
 #define S_LISTEN 6		/* client serving inbound connections to lskt */
+#define S_DATINIT 7		/* our data-init str sent; waiting for the peer */
 
 struct sess {
 	int fd;
@@ -278,7 +279,8 @@ int n;
 		   phase 1: RFC accepted, A sent -> its ALL -> our socket number
 		   phase 2: socket number sent -> its str (save out6), its rts
 		            -> hhrts + hhstr + ALL -> state S_ACT, data flows */
-		if (op == 1 && dancer < 0 && b[p+8] == 1 && b[p+9] >= 2 &&
+		if (op == 1 && dancer < 0 &&
+		    (b[p+8] == 1 || b[p+8] == 3) && b[p+9] >= 2 &&
 		    b[p+9] <= 71) {
 			/* a listener client ("S 1") gets the connection;
 			   without one it is an fd-less echo session */
@@ -355,6 +357,49 @@ int n;
 					break;
 				}
 			if (i == NSESS) {
+				/* an hhstr answering our data-init rts (stor):
+				   the session keeps the link we put in the rts;
+				   answer hhrts (swapped) + ALL. */
+				for (i = 0; i < NSESS; i++)
+					if (sess[i].state == S_DATINIT)
+						break;
+				if (i < NSESS) {
+					sess[i].state = S_ACT;
+					sess[i].inb = 2;
+					sess[i].strpending = 0;
+					sess[i].havecls = 1;
+					for (q = 0; q < 8; q++)
+						sess[i].rtsf[q] = b[p + 1 + q];
+					sess[i].cls[0] = 3;
+					for (q = 0; q < 4; q++) {
+						sess[i].cls[1 + q] = b[p + 5 + q];
+						sess[i].cls[5 + q] = b[p + 1 + q];
+					}
+					out3[0] = 1;
+					out3[1] = b[p+5];
+					out3[2] = b[p+6];
+					out3[3] = b[p+7];
+					out3[4] = b[p+8];
+					out3[5] = b[p+1];
+					out3[6] = b[p+2];
+					out3[7] = b[p+3];
+					out3[8] = b[p+4];
+					out3[9] = sess[i].link;
+					sendhh(out3, 10);
+					out4[0] = 4;
+					out4[1] = sess[i].link;
+					out4[2] = 0;
+					out4[3] = 1;
+					out4[4] = 0;
+					out4[5] = 0;
+					out4[6] = 0;
+					out4[7] = 040;
+					sendhh(out4, 8);
+					V("ncpd: data-init rts answered: hhrts+all link=%d (session %d)\n",
+					    sess[i].link, i);
+					i = 0;	/* skip the bare-str handler below */
+				}
+				if (i == NSESS) {
 				/* a bare str: the V6's RELATIVE|DIRECT open (srvrftp's
 				   data connection). A waiting client (ncpc -l) gets
 				   this connection; otherwise an fd-less session.
@@ -411,6 +456,7 @@ int n;
 					V("ncpd: bare str -> data conn link=%d (session %d)\n",
 					    sess[i].link, i);
 				}
+				}
 			}
 		}
 		if (op == 1 && dancer < 0 && b[p+9] >= 2 && b[p+9] <= 71) {
@@ -454,6 +500,12 @@ int n;
 					sess[i].state = S_ACT;
 					V("ncpd: inb data conn open link=%d (session %d)\n",
 					    b[p+9], i);
+					/* wake the listener client (teld/ftpd): a
+					   NUL byte means "connection is active" */
+					if (sess[i].fd >= 0) {
+						out2[0] = 0;
+						write(sess[i].fd, out2, 1);
+					}
 					break;
 				}
 		}
@@ -466,8 +518,53 @@ int n;
 			   link (the rts sender picks it).  An hhrts here
 			   would be a polarity error (hhe_bpar). */
 			for (i = 0; i < NSESS; i++)
+				if (sess[i].state == S_DATINIT)
+					break;
+			if (i < NSESS) {
+				/* the peer's answer to our data-init str: its
+				   hhrts decides the link.  Answer hhstr (fields
+				   swapped) + ALL; the session becomes the data
+				   connection. */
+				sess[i].state = S_ACT;
+				sess[i].inb = 2;
+				sess[i].link = b[p+9];
+				sess[i].strpending = 0;
+				sess[i].havecls = 1;
+				for (q = 0; q < 8; q++)
+					sess[i].rtsf[q] = b[p + 1 + q];
+				sess[i].cls[0] = 3;
+				for (q = 0; q < 4; q++) {
+					sess[i].cls[1 + q] = b[p + 5 + q];
+					sess[i].cls[5 + q] = b[p + 1 + q];
+				}
+				out3[0] = 2;
+				out3[1] = b[p+5];
+				out3[2] = b[p+6];
+				out3[3] = b[p+7];
+				out3[4] = b[p+8];
+				out3[5] = b[p+1];
+				out3[6] = b[p+2];
+				out3[7] = b[p+3];
+				out3[8] = b[p+4];
+				out3[9] = 040;
+				sendhh(out3, 10);
+				out4[0] = 4;
+				out4[1] = b[p+9];
+				out4[2] = 0;
+				out4[3] = 1;
+				out4[4] = 0;
+				out4[5] = 0;
+				out4[6] = 0;
+				out4[7] = 040;
+				sendhh(out4, 8);
+				V("ncpd: data-init answered: hhstr+all link=%d (session %d)\n",
+				    b[p+9], i);
+				i = NSESS;	/* done: skip the wait-handler below */
+			} else {
+			for (i = 0; i < NSESS; i++)
 				if (sess[i].state == S_WAIT)
 					break;
+			}
 			if (i < NSESS) {
 				sess[i].state = S_ACT;
 				sess[i].inb = 2;	/* data conn: no echo */
@@ -678,6 +775,57 @@ char **argv;
 					sess[i].state = S_LISTEN;
 					V("ncpd: session %d: listener lskt=%d\n", i,
 					    sess[i].lsock);
+					continue;
+				}
+				if (line[0] == 'D') {
+					/* data connection initiator for the
+					   inbound control session: "D <toff> <moff>"
+					   (their offset, our offset).  Send an hhstr
+					   from our socket [0,0,4,020+off] to
+					   the peer's relative socket (their
+					   ctl RFC socket + off). */
+					int ci, toff, moff;
+					char *q;
+
+					q = line + 1;
+					while (*q == ' ')
+						q++;
+					toff = atoi(q);
+					while (*q && *q != ' ')
+						q++;
+					moff = atoi(q + 1);
+					for (ci = 0; ci < NSESS; ci++)
+						if (sess[ci].state == S_ACT &&
+						    sess[ci].inb == 1)
+							break;
+					if (ci < NSESS) {
+						out3[1] = 0;
+						out3[2] = 0;
+						out3[3] = 4;
+						out3[4] = 020 + moff;
+						out3[5] = sess[ci].inbX[0];
+						out3[6] = sess[ci].inbX[1];
+						out3[7] = sess[ci].inbX[2];
+						out3[8] = (sess[ci].inbX[3] + toff) & 0377;
+						if (moff & 1) {
+							/* send socket: str */
+							out3[0] = 2;
+							out3[9] = 010;
+						} else {
+							/* receive socket: rts with a link */
+							out3[0] = 1;
+							out3[9] = picklink();
+							sess[i].link = out3[9];
+						}
+						V("ncpd: data-init op=%d ours=%o %o %o %o theirs=%o %o %o %o lnk=%o\n",
+						    out3[0] & 0377,
+						    out3[1] & 0377, out3[2] & 0377, out3[3] & 0377, out3[4] & 0377,
+						    out3[5] & 0377, out3[6] & 0377, out3[7] & 0377, out3[8] & 0377,
+						    out3[9] & 0377);
+						sendhh(out3, 10);
+						sess[i].state = S_DATINIT;
+					} else
+						V("ncpd: D: no inbound control session\n");
 					continue;
 				}
 				sess[i].lsock = atoi(line);

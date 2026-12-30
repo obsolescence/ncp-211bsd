@@ -130,7 +130,7 @@ char **argv;
 		   prompt shows up. */
 		nfirst = 0;
 		for (m = 0; m < n; m++)
-			if (buf[m] != '\r')
+			if (buf[m] != '\r' && buf[m] != 0)
 				first[nfirst++] = buf[m];
 		for (;;) {
 			FD_ZERO(&rf);
@@ -151,7 +151,7 @@ char **argv;
 				   never matches /etc/passwd */
 				j = 0;
 				for (m = 0; m < k; m++)
-					if (buf[m] != '\r')
+					if (buf[m] != '\r' && buf[m] != 0)
 						cbuf[j++] = buf[m];
 				if (j)
 					write(pm, cbuf, j);

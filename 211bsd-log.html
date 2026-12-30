@@ -1895,5 +1895,61 @@ Everything in §69-71 is what the suite does; the open item is the
 2.11BSD-side FTP server (socket 3) which also carries the MAIL command
 for inbound mail.</p>
 
+
+<h2>73. Inbound FTP server on 2.11BSD: ftpd + the ncpd2 data-init dance; V6 userftp get/put/mail work <span class="date">31 Dec 2026</span></h2>
+
+<p><code>bsd211-src/ftpd.c</code> (in /usr/src/ftpd.c): connects /tmp/ncpsock,
+sends <code>S 3</code> (listener on lskt 3) and answers the V6's userftp /
+mailer: <code>300 NOSC-SDL Unix Server FTP -- Hello!</code>, USER/PASS
+(anybody accepted), TYPE, STAT, HELP, CWD, NOOP/ACCT/ALLO/REST, BYE → 231;
+<code>RETR file</code> and <code>STOR file</code> use a data connection;
+<code>MAIL user</code> → <code>350 Enter Mail...</code> → text → line
+<code>.</code> → appends a mbox "From user date" message to
+/usr/spool/mail/user → <code>256 Mail Delivered</code>.</p>
+
+<p>ncpd2 changes for the server side:</p>
+<ul>
+<li>the inbound RFC accept now takes lskt 1 or 3 (the listener lookup was
+already by lsock);</li>
+<li>when an S_INB session's dance completes (S_ACT), the daemon writes one
+NUL byte to the listener fd ("connection is active").  teld skips NULs now
+(like CR) — it no longer needs the user's first keystroke to start login
+(login starts at Open; verified: tn 41 1 → login: → root → shell →
+echo TELD-OK → ^D).</li>
+<li>new client request line <code>D &lt;toff&gt; &lt;moff&gt;</code>: initiate the
+data connection for the inbound control session (S_DATINIT).  Socket
+numbers: theirs = their RFC socket bytes (sess.inbX) + toff, ours =
+[0,0,4,020oct] + moff.</li>
+<li>str vs rts by the socket polarity: a SEND socket (odd byte) announces
+itself with hhstr (op 2, byte size 010); a RECEIVE socket (even) with hhrts
+(op 1, link = picklink()).  (The V6 refused our first str with hherr
+code 3 hhe_bpar because the sender's socket byte was even:
+((fskt3^op)&amp;1) must be 1.)</li>
+<li>answering: after our str the V6 sends hhrts → S_DATINIT session takes
+that link, we send hhstr (swapped) + ALL; after our rts the V6 sends hhstr
+→ session takes the link we put in the rts (saved), we send hhrts
+(swapped) + ALL; both go S_ACT (inb=2) with the socket bytes of the
+peer's message as the CLS match (havecls).</li>
+</ul>
+
+<p>Test on the V6 (userftp: <code>ftp BSD211</code>, <code>log</code> → ftp
+/ secret):</p>
+<pre>
+get:  get · testfile · hello  → 255 SOCK 1029 / 250 / 252
+       V6: "First byte of data received", "bytes transfered ..."
+       !cat testfile → hello-from-211bsd                 (correct)
+put:  put · testfile · upfile → 255 / 250 / 252
+       /usr/src/upfile = 19 bytes "hello-from-211bsd\r\n" (V6 ascii mode)
+mail: mail root → 350 Enter Mail ... → text, "." → 256 Mail Delivered
+       /usr/spool/mail/root: "From root ... / this is a message
+       from the V6 via NCP / second line"
+</pre>
+
+<p>Note: the V6 userftp has no LIST command (its commands are get, put,
+abort, ascii, bin, tenex, bye, end, log, ! — a typed "list" is just sent
+as text and the client opens no data connection), so LIST from the V6
+client is not reachable; RETR/STOR/MAIL are.  netstart now starts
+./ftpd too; the Makefile has an ftpd target; NCP-SUITE mentions ftpd.</p>
+
 </body>
 </html>
