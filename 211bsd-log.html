@@ -1267,5 +1267,49 @@ str with lskt 0 and our code takes the str→all path: silence). Recovery:
 busy with “IMP:HH Ldr format” spam — svrtel is still up (“server: Awaiting
 connection”) and NCP works.</p>
 
+
+<h2>53. Instrumenting the V6 kernel: the FTP stall is in srvrftp, not in the allocation accounting <span class="date">30 Dec 2026</span></h2>
+
+<p>Built an instrumented V6 kernel from its own sources on the V6 disk
+(<code>/usr/sys/ncpk/nrdwr.c</code>, edited host-side in the disk image via the
+fsedit tool; then on the V6: <code>cd /usr/sys; sh compile wkacc; sh loadit
+/usr/sys wkacc; cp wkacc/unix /rlnew</code>, reboot <code>rlnew</code> —
+the disk keeps <code>rlunix</code> as the known-good fallback).
+Prints added: in netwrite (allocation seen and after the wait), in netread
+(amt handed to the user).</p>
+
+<pre>
+#NW wait msgs=0 f=0,0                  (srvrftp tries to write the greeting: no alloc yet)
+#NW n=4 cnt=40 msgs=1 f=0,40          (the 'all-1-32' grant → 4 bytes: "300 ")
+#NW wait msgs=0 f=0,0                  (sleeps again)
+#NW n=36 cnt=36 msgs=10 f=0,1000      (after our data→ALL: 10 msgs, 512 bits → 64 bytes → 36)
+… greeting complete
+#NR amt=10 cnt=502                     (after USER ftp: netread handed 10 bytes to the reader)
+</pre>
+
+<p>So the accounting is fine (w_msgs and w_falloc are credited exactly as the
+ALL bytes say: f=0,1000 octal = 512 bits = 64 bytes). And after
+“USER ftp” the V6's read DID return all 10 bytes to srvrftp
+(<code>#NR amt=10 cnt=502</code>: u.u_count 512−10=502 → the syscall returns
+10). No further <code>#NW</code> ever appears: srvrftp never calls
+netreply/write again — so the reply is lost <b>inside srvrftp's command loop</b>,
+not in the NCP layer.</p>
+
+<p>Next probe: a debug <code>printf("[got line: %s]\n", buf)</code> was
+inserted right after <code>while( getline() ) {</code> in
+<code>/usr/sys/ncpp/ftp-s/srvrftp.c</code>, recompiled
+(<code>cc -O -s srvrftp.c</code> → a.out 8806 B → /usr/net/etc/srvrftp; the
+string is in the binary) — but nothing appears on the connection after USER.
+If the V6 libc's printf is buffered (stdout buffer whose fd is the network
+connection), the line would sit in the buffer; netreply() works because it
+writes directly. Next: make the probe a direct write/netreply instead, and/or
+look at getline's parse on the exact bytes ("USER ftp\r\n"): e.g. the
+<code>c =+ 'a' - 'A'</code> case-map idiom, or the arg/TELNET-IAC paths.</p>
+
+<p>State on the disk: instrumented <code>/rlnew</code> (with #NW/#NR prints),
+<code>/rlunix</code> untouched; srvrftp.c + /usr/net/etc/srvrftp carry the
+printf probe. Checkpoints: images .bak-checkpoint5 (before tonight),
+.bak-pre-instr (before the kernel instrumentation).</p>
+
 </body>
 </html>
