@@ -601,5 +601,25 @@ its own “IMP:HH Ldr format”.</p>
 <p>Fix to make: drop messages whose il_host is a fake-host address (&gt;= 252) in
 impinput, before they reach the raw queue.</p>
 
+
+<h2>21. Fake-host filter; and the first message through a raw AF_IMPLINK socket <span class="date">30 Dec 2026</span></h2>
+
+<p>Restored if_imp.c from its .bak2 after a sed accident; re-applied the two NOOP
+fixes (m_len = sizeof(struct imp_leader), dl_link = 0) and added the filter:
+<code>if (ip->il_mtype == IMPTYPE_DATA &amp;&amp; ip->il_host &gt;= 252) goto drop;</code>
+The NOOP/control messages carry host 0 (we now print “in mt=%d h=%d st=%d dc=%d”),
+so the filter must only apply to type-0 data — fake hosts (the four highest host
+numbers) only appear on those.</p>
+
+<p>Also re-learned a testbed fact: with the accnordy experiment the first ifconfig
+does not raise IN_MRDY, so no NOPs come back until ifconfig is run a second time.
+After that: in mt=4 h=0 st=2 dc=2 / dc=1 / st=3 dc=0, then in mt=10 … “imp0:
+interface reset”, and the fake-host flood is gone.</p>
+
+<p>Then /usr/src/rimp: sendto=21, and recv() returned <b>12 bytes: mtype=7 link=77</b>
+— a HOSTUNREACH control message for our message (the IMP didn't know a route to
+host 40 yet). The full raw-socket path — sendto → 1822 → IMP → control message →
+impinput → impintr → raw_input → rawintr → recv — works end to end.</p>
+
 </body>
 </html>
