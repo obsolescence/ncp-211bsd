@@ -13,6 +13,7 @@
   pre { background: #f5f5f2; padding: 0.6em 0.8em; overflow-x: auto; }
   .note { background: #f5f5f2; border-left: 3px solid #999; padding: 0.4em 0.8em; }
   .status { background: #eef4ea; border: 1px solid #9ab; padding: 0.6em 0.9em; }
+  .bugbox { background: #fff6e0; border: 2px solid #b8860b; border-radius: 4px; padding: 0.6em 0.9em; margin: 1.5em 0; }
   ul { padding-left: 1.3em; }
   li { margin-bottom: 0.25em; }
   table { border-collapse: collapse; margin: 0.6em 0; font-size: 0.88em; }
@@ -42,6 +43,18 @@ kernel has been built and boots; <code>attaching acc0 csr 167600</code>, and
 <code>ifconfig imp0 10.0.0.41</code> and <code>ifconfig imp0 up</code> now
 work (after fixing the ACC's address, §12). <code>ping 127.0.0.1</code>
 answers; <code>ping 10.0.0.40</code> says “Network is down” — open (§12).</p>
+
+<p class="bugbox"><strong>Found &amp; fixed: a bug in 2.11BSD's ACC driver (§33).</strong>
+<code>sys/pdpif/if_acc.c</code> <code>accrint()</code> calls
+<code>if_rubaget(&amp;sc-&gt;acc_ifuba, len, 0, &amp;sc-&gt;acc_if)</code> &mdash; passing the
+<em>address of</em> the <code>acc_if</code> pointer where <code>if_rubaget()</code>
+expects the <code>struct ifnet *</code> itself. It stores its argument in the mbuf
+(<code>*(mtod(m, struct ifnet **)) = ifp</code>), so <code>impinput()</code>/<code>impintr()</code>
+read <code>&amp;sc-&gt;acc_if</code> as the interface pointer: <code>if_addrlist</code> is
+garbage, and <code>imp_leader_to_addr()</code> reads sin_addr 0 &mdash; the source address of
+every received message is wrong (recvfrom &ldquo;from&rdquo;: 0,024400 instead of 012,024400 for
+10.0.0.41). Fix: drop the <code>&amp;</code>. Worth a note to Johnny Billquist, the 2.11BSD
+maintainer.</p>
 
 <h2>1. The decision: re-host, not port <span class="date">29 Dec 2026</span></h2>
 
