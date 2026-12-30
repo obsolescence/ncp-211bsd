@@ -1052,5 +1052,25 @@ Shell tests: echo hihi &gt; /dev/ttyA ran but nothing reached us; echo zzz &gt; 
 Suspect: getty's stty with zero speed drops carrier → telxmt's read returns 0 → it
 exits after retries → silence. Next: getty/stty interplay or a direct pty probe.</p>
 
+
+<h2>44. Login! The silence was allocation: data → ALL replenishment — login: , root → # , echo hi → hi <span class="date">30 Dec 2026</span></h2>
+
+<p>After “connection on ttyA.” nothing came back because ncpd never replenished the
+V6's allocation: the kernel's netwrite() sleeps in anyalloc() until an ALL arrives
+(the getty's “login: ” write never left the V6). Fix: the data branch of ncpd now
+answers every data message with an ALL (op 4, link 2, 1 msg, 32 bits). Fresh run:</p>
+
+<pre>ncpd: data link=2 n=20 ... 203 15 12        telnet WILL ECHO greeting
+ncpd: sent 26 / data->all
+ncpd: data link=2 n=22 ... 12 15 154 157 147   "\n\rlog"
+ncpd: data link=2 n=22 ... 151 156 72 40 0     "in: "          → “login: ”
+lsend3  "root\r\n"  → echo: 162 / 157 157 164 15 12 → then 43 40  = "# "
+lsendx "echo hi"    → echo ... ; 150 151 = "hi" ; 43 40 = "# "</pre>
+
+<p>A full interactive telnet session over NCP from the 2.11BSD to the V6, by hand:
+getty prompt, root login (no password), shell prompt “# ”, command echo hi → “hi”.
+New tools in /usr/src on the 2.11BSD: lsend3.c (sends “root\r\n”), lsendx.c
+(sends argv[1] + CRLF, with the 5-byte host-host leader).</p>
+
 </body>
 </html>
