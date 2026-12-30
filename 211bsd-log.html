@@ -1951,5 +1951,37 @@ as text and the client opens no data connection), so LIST from the V6
 client is not reachable; RETR/STOR/MAIL are.  netstart now starts
 ./ftpd too; the Makefile has an ftpd target; NCP-SUITE mentions ftpd.</p>
 
+
+<h2>74. The V6's own mailer delivers to the 2.11BSD mailbox (MAIL command end to end) <span class="date">31 Dec 2026</span></h2>
+
+<p>The last piece: the V6's <code>/usr/net/etc/mailer</code> daemon watches
+/usr/netmail; a queue file's first line is
+<code>host:userlist:return:</code> (e.g. <code>BSD211:root::</code> — a
+short line is "illegal format" and gets deleted), the rest is the message.
+It opens the target host's lskt 3 with NCP, waits for 300, sends
+<code>mail root</code>, expects 350, writes the text, <code>.</code>,
+expects 256.</p>
+
+<pre>
+V6: echo BSD211:root:: > /usr/netmail/m1
+    echo hello via the V6 mailer >> /usr/netmail/m1
+    /usr/net/etc/mailer 20 3 1 &amp;      (20 s pass, bypass 3, log to console)
+→   Mailer: Sleep time = 20, Bypass = 3
+→   (next pass) the mailer dials: ncpd2 on the bsd shows
+    inb rfc → A → ALL → socket number → str/rts → open link 3
+    data: "mail" " root" CRLF → (our) 350 Enter Mail ... (45 bytes)
+    data: "hello via the V6 mailer" CRLF "." CRLF → (our) 256 Mail Delivered
+    /usr/spool/mail/root now holds:
+      From root Mon Mar 31 04:02:31 2025
+      hello via the V6 mailer
+</pre>
+
+<p>Notes: ed on the V6 console answered '?' for /usr/netmail/m1 (use
+<code>echo ... &gt; f</code> / <code>echo ... &gt;&gt; f</code> instead).
+The V6 runs out of memory ("No mem" from ps) with all the daemons plus
+the mailer: after a fresh V6 boot start only smalldaemon and the mailer
+this time.  After the 256 the mailer sends 5 stray bytes ("fYE\r\n")
+before closing — harmless (our ftpd answers 500 and the session ends).</p>
+
 </body>
 </html>
