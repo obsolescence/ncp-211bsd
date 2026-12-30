@@ -18,3 +18,4 @@ __pycache__/
 /testbed/run/
 /testbed/images/
 /testbed/bin/
+*.paste

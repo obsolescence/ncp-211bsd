@@ -1676,5 +1676,59 @@ cat /tmp/listing   → the V6's root directory: dev etc hpunix lib mnt rkunix rl
 NCP: control connection (ncpc 3) + data connection (ncpc -l). Next could be
 RETR/STOR of a file, and the same waiter for the V6's ftpsvr.</p>
 
+
+<h2>65. A real FTP client on 2.11BSD: login, ls, get, put (LIST / RETR / STOR) <span class="date">30 Dec 2026</span></h2>
+
+<p><code>bsd211-src/ftp.c</code>: an interactive FTP client modelled on the V6
+userftp.  <code>ftp [host]</code> opens the control connection to lskt 3,
+drains the 300 greeting, asks Username:/Password: (echo off), then a
+<code>ftp&gt;</code> prompt with ls | get | put | delete | cd | ascii | binary |
+user | pass | quote | bye.  A data transfer opens a second /tmp/ncpsock
+connection with "L\n" (the waiter), sends the command, and select()s over
+both fds: control replies are printed line by line (the code tracks the
+numeric reply), data bytes go to stdout (ls) or a file (get), or come from
+the file (put).  A transfer ends when the waiter fd is closed by the daemon
+(the V6 CLS) — or at a 4xx/5xx reply.</p>
+
+<pre>230 User Logged in
+ftp> ls
+255 SOCK 1069 / 250 List started ok / ... listing ... / 252 List completed  (753 bytes)
+ftp> get /etc/passwd /tmp/pwv6
+250 File transfer started correctly / 252 File transfer completed ok       (130 bytes)
+ftp> get /unix /tmp/v6unix          (after "bin")
+28684 bytes   (ls -l /tmp/v6unix → 28684 = the V6 file's exact size)
+ftp> put /tmp/up1 up1
+255 SOCK 1092 / 250 File transfer started correctly / 252 File transfer completed ok   (18 bytes)
+on the V6: -rw-r--r-- 1 ftp 18 up1 ; cat up1 → hello-from-211bsd
+ftp> bye → 231 Toodles, call again</pre>
+
+<p>Two things the V6 data connection taught us:</p>
+<ul>
+<li><b>STOR's data connection is announced by an rts, not a str.</b> LIST
+(the V6 sends) arrives as a bare hhstr (op 2); RETR likewise; but STOR
+(the V6 receives) arrives as a single hhrts (op 1) — e.g.
+<code>1 0 0 4 74 0 0 0 5 11</code> — its receive socket.  ncpd2 now takes a
+S_WAIT session for it too, answers <b>hhstr only</b> (fields swapped, byte
+size 040) and, no ALL here (an ALL before the socket is up drew hhe_nxs 4).
+The data link is the rts' link (it chose 9/11/13), not picklink().</li>
+<li><b>Socket polarity</b> (V6 hr_rfc checks): for an rts the op and the
+first socket's low byte must differ in parity, for a str they must match
+(<code>(fskt3^op)&amp;1</code> must be 1; and fskt3^lskt3 odd).  So the
+answer to their str is an hhrts with the fields swapped (fskt3 = their
+lskt field, even → valid), and the answer to their rts is an hhstr with
+the same swap (fskt3 = their lskt field, odd → valid).  Sending BOTH
+(the old bare-str answer did hhrts+hhstr) makes the V6 answer one of them
+with hhe_bpar (3) — harmless but noisy; the hhrts in the str case is the
+one it accepts.</li>
+<li>ncpd2 now remembers a CLS for the bare-str/rts-created sessions too
+(swapped fields) — on client close it sends it (STOR end-of-file: the V6
+sees the CLS, its rcvdata() returns, 252 comes back).</li>
+</ul>
+
+<p>Every session's source sits in bsd211-src/ and is pasted to the console
+with testbed/tools/paste_to_bsd.py (appends the quasi-mandatory space after
+a line ending in ';', waits until the pane goes quiet, ^D, waits for the
+'#' prompt — the console is too slow for fixed sleeps on a 17 KB file).</p>
+
 </body>
 </html>

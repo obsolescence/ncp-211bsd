@@ -364,9 +364,17 @@ int n;
 					sess[i].inb = 2;	/* data conn: no echo */
 					sess[i].link = picklink();
 					sess[i].strpending = 0;
-					sess[i].havecls = 0;
+					sess[i].havecls = 1;
 					for (q = 0; q < 8; q++)
 						sess[i].rtsf[q] = b[p + 1 + q];
+					/* CLS to send when our client closes the
+					   waiter (STOR end-of-file): same swap as
+					   the hhrts answer above */
+					sess[i].cls[0] = 3;
+					for (q = 0; q < 4; q++) {
+						sess[i].cls[1 + q] = b[p + 5 + q];
+						sess[i].cls[5 + q] = b[p + 1 + q];
+					}
 					out3[0] = 1;
 					out3[1] = b[p+5];
 					out3[2] = b[p+6];
@@ -432,6 +440,45 @@ int n;
 					    b[p+9], i);
 					break;
 				}
+		}
+		if (op == 1 && dancer < 0 && b[p+8] != 1 &&
+		    b[p+9] >= 2 && b[p+9] <= 71) {
+			/* the V6's data-connection rts (STOR: its receive
+			   socket is announced with an rts, not a str).  Take
+			   a waiter like the bare-str case and answer hhstr
+			   + ALL with the fields swapped; the link is the rts'
+			   link (the rts sender picks it).  An hhrts here
+			   would be a polarity error (hhe_bpar). */
+			for (i = 0; i < NSESS; i++)
+				if (sess[i].state == S_WAIT)
+					break;
+			if (i < NSESS) {
+				sess[i].state = S_ACT;
+				sess[i].inb = 2;	/* data conn: no echo */
+				sess[i].link = b[p+9];
+				sess[i].strpending = 0;
+				sess[i].havecls = 1;
+				for (q = 0; q < 8; q++)
+					sess[i].rtsf[q] = b[p + 1 + q];
+				sess[i].cls[0] = 3;
+				for (q = 0; q < 4; q++) {
+					sess[i].cls[1 + q] = b[p + 5 + q];
+					sess[i].cls[5 + q] = b[p + 1 + q];
+				}
+				out3[0] = 2;
+				out3[1] = b[p+5];
+				out3[2] = b[p+6];
+				out3[3] = b[p+7];
+				out3[4] = b[p+8];
+				out3[5] = b[p+1];
+				out3[6] = b[p+2];
+				out3[7] = b[p+3];
+				out3[8] = b[p+4];
+				out3[9] = 040;
+				sendhh(out3, 10);
+				V("ncpd: rts data conn link=%d (session %d)\n",
+				    sess[i].link, i);
+			}
 		}
 		p += hhsz[op];
 	}
