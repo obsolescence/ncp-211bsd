@@ -1013,5 +1013,26 @@ sendto=20): the RFNM came back (in mt=5) but no data message arrived; the V6
 console shows “IMP:Pad error”. Nothing yet from getty's login prompt through
 telxmt.</p>
 
+
+<h2>42. The five bytes explained: host-host leader (pad1, bsize, bcnt, pad2) — lsend2 gets a V6 ALL reply <span class="date">30 Dec 2026</span></h2>
+
+<p>The data message from the V6 carried 5 bytes before the telnet greeting:
+0 10 0 3 0. sndnetbytes() (ncpk/kerbuf.c, UCBUFMOD) shows the wire layout after the
+12-byte 1822 long leader is a host-host leader: pad1=0, bsize=8, bcnt (16-bit
+big-endian byte count), pad2=0 — i.e. 0, bsize 8, bcnt 3, pad2 for the 3-byte
+\203\r\n. Mystery solved: our first lsend (bare “hello\r\n”) put 'h' in pad1 →
+V6 impio.c “IMP:Pad error” and flushed the message.</p>
+
+<p>New /usr/src/lsend2.c adds the leader: b[13]=8, b[15]=7 (bcnt), data at b[17..23],
+sendto=24 even. Result: sendto=24 → RFNM → ncpd “hh cnt=8 / op=4” — the V6's ALL
+reply (sendalloc after telrcv's netread read the bytes). Data is delivered to
+svrtel: telrcv → write(ptychan) → ptyA → getty.</p>
+
+<p>Still no output back. On this disk /etc/getty is the classic 922-byte V6 getty
+(prints “login: ”, execs /bin/login; /etc/ttys.info is absent), /etc/ttys has 1A-
+so init should fork a getty on /dev/ttyA; /dev/ptyA 6,0 and /dev/ttyA 7,0 exist.
+A shell test (echo hihi > /dev/ttyA) and a cat /dev/ttyA test showed nothing
+visible; next: is telxmt alive and did getty ever write to the pty.</p>
+
 </body>
 </html>
