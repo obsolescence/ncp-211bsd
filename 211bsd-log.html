@@ -776,5 +776,22 @@ start-up — the other side closing something.</li>
 <p>So the 2.11BSD side now has a live user-space NCP-speaking daemon on AF_IMPLINK
 SOCK_RAW: it hears the V6's hh traffic and answers echo and reset.</p>
 
+
+<h2>31. recvfrom source address is broken: imp_leader_to_addr loses the network byte <span class="date">30 Dec 2026</span></h2>
+
+<p>Changed ncpd to recvfrom() and reply to the sender's address. recvfrom gives
+sin_family 3 (AF_IMPLINK) and sin_addr words 0, 024400 (0x2900 = 41&lt;&lt;8) — but
+inet_addr("10.0.0.41") is words 012, 024400 (10 in the first word). The network
+part is missing. sendto() with that address → ENETUNREACH; the old debug line in
+raw_imp.c l.90 printed "rimp null 0 2900" (in_iaonnetof returned 0).</p>
+
+<p>Checked the pieces in a user program (/usr/src/t.c): inet_addr("10.0.0.41") =
+[12,24400]oct; ntohl(a) = [5000,51]oct = 0x0A000029; htonl() round-trips. Constants
+in netinet/in.h are standard. So the fault is inside imp_leader_to_addr() (or the
+long-constant/masking on pcc) — to be pinned with a kernel printf.</p>
+
+<p>For now ncpd went back to a fixed destination (10.0.0.40), where “ncpd: sent 20”
+comes back and selfeco works again.</p>
+
 </body>
 </html>
