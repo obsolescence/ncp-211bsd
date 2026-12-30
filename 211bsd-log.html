@@ -793,5 +793,29 @@ long-constant/masking on pcc) — to be pinned with a kernel printf.</p>
 <p>For now ncpd went back to a fixed destination (10.0.0.40), where “ncpd: sent 20”
 comes back and selfeco works again.</p>
 
+
+<h2>32. Kernel printf in imp_leader_to_addr: control path right, DATA-via-impintr path reads addr 0 <span class="date">30 Dec 2026</span></h2>
+
+<p>Inserted a printf after “final = ntohl(sin->sin_addr.s_addr)” in imp_leader_to_addr
+(if_imp.c:731) — prints the sin_addr words, the ntohl result, imp and il_host — then
+make (both netnix and unix rebuilt in ~50 s), installed both, rebooted, ifconfig ×2,
+imp2 restart. Console shows:</p>
+
+<pre>in mt=4 h=0 st=2 dc=2
+l2a a=12 24400 f=5000 51 i=0 h=0        (x4: 3 NOPs + RESET)
+in mt=10 …
+imp0: interface reset
+l2a a=0 0 f=0 0 i=0 h=0                  (x3, later)</pre>
+
+<p>With selfeco (hheco to ourselves): “l2a a=12 24400 f=5000 51 i=41 h=0” on the
+send path (impsnd), then after the message comes back:
+“in mt=0 … / in mt=5 …” and “l2a a=12 24400 f=5000 51 i=41 h=0” followed by
+“l2a a=0 0 f=0 0 i=41 h=0”. So the function works from impinput's non-DATA path
+(&sc->imp_if, 10.0.0.41 correct) and from impsnd — but the call from impintr
+(ifp taken out of the mbuf pointer, the DATA/link-0 message) sees sin_addr = 0.
+That is exactly the impsrc that recvfrom hands up: the “from” address of a received
+DATA message is garbage (explains 0,024400). Next: print ifp / if_addrlist there to
+see which pointer is wrong.</p>
+
 </body>
 </html>
