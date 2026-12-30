@@ -7,31 +7,71 @@ Companion project: [ncp-unix-v6](https://github.com/obsolescence/ncp-unix-v6)
 (the working NOSC/Illinois Unix V6 NCP stack: V6 hosts on the arpanet-zoo
 talking NCP to each other, to BBN-TENEX, ITS, TOPS-20AN and linux-ncp).
 
-**Status (29 Dec 2026):** started. Feasibility study done — see
-[docs/FEASIBILITY.md](docs/FEASIBILITY.md). Route chosen: the **re-host**
-(route B):
+Route chosen: the **re-host** (route B) — keep 2.11BSD's own ARPANET IMP
+driver chain (`if_acc` + `if_imp` + `if_uba`, in the `/netnix` image), run
+the NCP protocol in **user space** (`ncpd2`, over `AF_IMPLINK` `SOCK_RAW`),
+and write the client programs fresh for 2.11BSD (the V6 NCP source is the
+protocol reference).  See [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 
-- keep 2.11BSD's own ARPANET IMP driver chain — `if_acc` (ACC LH/DH/11) +
-  `if_imp` (1822 host-host protocol) + `if_uba`, in the supervisor-mode
-  `/netnix` image;
-- run the NCP protocol in **user space**: port the V6 `ncpd` daemon and fold
-  the non-driver half of the V6 `ncpk` kernel (connection table, buffers,
-  `/dev/net` semantics) into it;
-- the link between daemon and kernel is 2.11BSD's existing
-  **`AF_IMPLINK` `SOCK_RAW`** domain (the socket layer already hands all
-  non-IP link messages — i.e. NCP's — and all 1822 control messages to raw
-  sockets);
-- the client applications stay the V6 ones (telnet, ftp, mail …), with
-  `/dev/net/HOST` replaced by `AF_UNIX` sockets to the daemon.
+## The NCP suite (status 30 Dec 2026)
 
-No prior art: no public NCP port to any V7-derived BSD exists (see the
-feasibility doc). The V6 NCP source is the specification.
+Everything runs in user space over one daemon on the 2.11BSD side:
+
+```
+  ./ncpd2 &             NCP daemon: owns the IMP raw socket, /tmp/ncpsock,
+                        8 concurrent sessions (outbound and inbound)
+  ./ncpc 1 [host]       telnet: a byte connection to the V6's svrtel
+                        (login: / shell);  ncpc lskt [host] is the generic
+                        client, `ncpc -l` is the data-connection waiter
+  ./ftp  [host]         FTP client (V6 srvrftp, lskt 3)           default 10.0.0.40
+  ./sndmsg user [host]  network mail to a V6 user (srvrftp MAIL command)
+  ./teld [lskt]         inbound telnet server on lskt 1: runs /bin/login
+                        on a pty (the V6 `tn 41 1` logs in)
+
+(ntel.c is the older direct-AF_IMPLINK telnet client from before ncpd2;
+it does its own NCP handshake and does not go through the daemon.)
+```
+
+What works end to end on the test bed (2.11BSD host 41 ↔ Unix V6 host 40):
+
+- **telnet out** — `ncpc 1` → V6 svrtel: getty `login:`, root shell, commands.
+- **telnet in** — V6 `tn 41 1` → `teld` → `login:` / `Password:` → 2.11BSD
+  shell (`ls`, commands); ^D closes the session.
+- **ftp out** — `ftp` login (USER/PASS), `ls` (LIST), `get` (RETR),
+  `put` (STOR), `delete`, `cd`, `ascii`/`binary`, `quote`, `bye`.
+  Data connections: the V6 srvrftp opens them itself (its RELATIVE|DIRECT
+  open arrives as a bare str); `ftp` uses an `ncpc -l`-style waiter ("L\n")
+  to catch it.
+- **mail out** — `sndmsg user` connects to the V6's lskt 3, sends
+  `mail <user>`, writes the message to `.` and gets `256 Mail Delivered`
+  (the V6 srvrftp runs /bin/sndmsg; the message lands in the V6 user's
+  /.mail).
+
+Not yet done: an FTP server / mail inbound (V6 → 2.11BSD) — the V6's
+mailer delivers through a remote FTP server's MAIL command, so that needs
+an srvrftp-compatible server on the 2.11BSD side.
+
+### Usage (2.11BSD console, after boot + imp0 up)
+
+```
+cd /usr/src
+./ncpd2 &
+./ncpc 1          # telnet to the V6 at 10.0.0.40 (login: root)
+./ftp             # FTP to the V6 (ls, get /etc/passwd, put file, ...)
+echo hello | ./sndmsg root    # mail to V6 user root
+./teld &          # then on the V6: tn 41 1 → login: root → password
+```
+
+The software lives on the 2.11BSD disk in `/usr/src` (sources:
+`ntel.c`, `ncpd2.c`, `ncpc.c`, `ftp.c`, `sndmsg.c`, `teld.c`, also kept in
+`bsd211-src/` here).
 
 ## Layout
 
 - `docs/FEASIBILITY.md` — the feasibility study: what 2.11BSD already has,
   the routes considered, the risks, the memory budget, people, history.
 - `211bsd-log.html` — the development log (what was done, what broke, why).
+- `bsd211-src/` — the 2.11BSD-side sources as they live in `/usr/src`.
 - `testbed/` — the test bed: a Unix V6 host (IMP 40, #40) + IMP 40 +
   IMP 41 + a 2.11BSD host (IMP 41, #41), all on this machine over UDP,
   driven by `testbed/tb.py`; see `testbed/README.md`.
@@ -41,22 +81,6 @@ feasibility doc). The V6 NCP source is the specification.
   python3 testbed/tb.py v6boot
   python3 testbed/tb.py up bsd
   ```
-
-## Status (30 Dec 2026)
-
-Working, end to end, on the test bed: a 2.11BSD user-space NCP client speaks
-NCP to the Unix V6 host and gets an interactive telnet session.
-
-- `ntel [host]` (2.11BSD, `/usr/src/ntel.c`, also in `bsd211-src/`) — opens an
-  `AF_IMPLINK` raw socket, does the NCP handshake (RFC / STR / RTS / ALL) with
-  the V6's svrtel, and gives you the V6 getty: `login: root`, shell `# `,
-  commands (`echo hi`, `ls`) work.  (`-v` prints the protocol trace.)
-- The 2.11BSD disk runs the `NACC 1 / NIMP 1` kernel (`/usr/src/sys/NCP211`):
-  `if_acc` + `if_imp` in `/netnix`, the ACC LH/DH/11 device emulated by our
-  `pdp11_imp` simh build, two H316 IMPs on UDP in between.
-- Kernel fixes made on the way: `if_acc.c` `&sc->acc_if` bug; `-DIMP` in the
-  netnix build; `accnordy = 0`; `if_imp.c` fake-host filter; NCP details in
-  `211bsd-log.html` (§1–§46).
 
 ### Test bed recipe (fresh boot)
 
@@ -70,7 +94,7 @@ login: root
 # ifconfig imp0 up
 # (restart IMP 41 so the IMP runs its startup NOOPs + interface-reset)
 python3 testbed/tb.py down imp2 && python3 testbed/tb.py up imp2
-# then: cd /usr/src; ./ntel
+# then: cd /usr/src; ./ncpd2 &
 ```
 
 Notes: `ifconfig imp0 10.0.0.41` alone does not set UP — a second
@@ -83,22 +107,28 @@ to finish and check `/unix` `/netnix` sizes (an interrupted install once left
 (`ss -unp | grep 32141`) — an orphan holds the IMP UDP port and the new
 `imp` device stays “not attached”.
 
-### Layout
+### Layout of the sources
 
 - `bsd211-src/` — the 2.11BSD-side sources as they live in `/usr/src`:
-  `ntel.c` (the telnet client), `ncpd.c` (verbose ancestor), `lsendx.c`,
-  `lsend2.c`, `lsend3.c`, `lsend.c`, `ldata.c`, `hh.c`, `echo.c`, `rfc.c`,
-  `rfcself.c`, `selfeco.c`, `rimp.c`, `t.c`, `dump.c`, `all.c`.
+  - `ncpd2.c` — the NCP daemon (sessions, inbound/outbound, listener,
+    waiter; `/tmp/ncpsock` control protocol: `C lskt host` connect,
+    `L` data waiter, `S lskt` inbound listener),
+  - `ntel.c` — telnet client,
+  - `ncpc.c` — raw connection client (`-l` waiter),
+  - `ftp.c` — FTP client,
+  - `sndmsg.c` — mail sender (V6 srvrftp MAIL),
+  - `teld.c` — inbound telnet server (pty + /bin/login),
+  - older experiments: `ncpd.c`, `lsend*.c`, `ldata.c`, `hh.c`, `echo.c`,
+    `rfc.c`, `rfcself.c`, `selfeco.c`, `rimp.c`, `t.c`, `dump.c`, `all.c`.
 - `testbed/` — the test bed scripts and images (`tb.py`; images under
-  `testbed/images/`, backups `*.bak-checkpoint1/2`).
+  `testbed/images/`, checkpoints `*.bak-checkpoint1..13`),
+  tools (`paste_to_bsd.py`, `fsedit.py`, `dumpfs.py`).
 - `211bsd-log.html` — the development log.
 
 ## Next
 
-- Real telnet client proper: terminal handling (raw mode, ^] escape), line
-  endings; currently ntel is a line-at-a-time pipe.
-- FTP (`ftpsvr` on the V6 is running) and the other V6 services.
-- Multiple connections / sockets (the V6 NCP side uses socket numbers; the
-  handshake here is still the single hard-coded RFC 0001/0001 link 2).
-- A proper kernel-side shim or AF_UNIX daemon so the *stock* V6 network
-  programs (`telnet`, `ftp`) could plug in, per docs/FEASIBILITY.md.
+- an FTP server on 2.11BSD (srvrftp-compatible: lskt 3, SOCK data conns,
+  MAIL) → inbound FTP and inbound mail from the V6;
+- start `ncpd2` and `teld` from /etc/rc at boot;
+- the AF_UNIX fd protocol is our own (not the V6 /dev/net); the stock V6
+  network programs are not used.
