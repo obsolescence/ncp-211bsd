@@ -45,9 +45,10 @@ main(argc, argv)
 int argc;
 char **argv;
 {
-	int pm, ps, n, k, child, i, j, m;
+	int pm, ps, n, k, child, i, j, m, nfirst;
 	char req[40];
 	char cbuf[1024];
+	char first[1024];
 	fd_set rf;
 	struct timeval tv;
 
@@ -78,15 +79,15 @@ char **argv;
 		/* the 2.11BSD telnetd pty setup: drop the console controlling
 		   tty (TIOCNOTTY on /dev/tty), then open the slave - it
 		   becomes our controlling terminal (login's getpass wants
-		   /dev/tty to be the pty, not the console) */
+		   /dev/tty to be the pty, not the console).  TIOCNOTTY also
+		   clears the process group, which is what ttyopen() requires
+		   for the new ctty (p_pgrp == 0). */
 		ps = open("/dev/tty", 2);
-		fprintf(stderr, "teld child: tty %d\n", ps);
 		if (ps >= 0) {
-			fprintf(stderr, "teld child: notty %d\n", ioctl(ps, TIOCNOTTY, 0));
+			ioctl(ps, TIOCNOTTY, 0);
 			close(ps);
 		}
 		ps = open("/dev/ttyp0", 2);
-		fprintf(stderr, "teld child: slave %d\n", ps);
 		if (ps < 0) {
 			perror("/dev/ttyp0");
 			exit(1);
@@ -98,7 +99,6 @@ char **argv;
 		vhangup();
 		signal(SIGHUP, SIG_DFL);
 		ps = open("/dev/ttyp0", 2);
-		fprintf(stderr, "teld child: slave2 %d\n", ps);
 		if (ps < 0) {
 			perror("/dev/ttyp0");
 			exit(1);
@@ -108,22 +108,19 @@ char **argv;
 		dup2(ps, 2);
 		if (ps > 2)
 			close(ps);
-		{
-			int t3;
-			struct stat sb1, sb2;
-
-			t3 = open("/dev/tty", 2);
-			fstat(t3, &sb2);
-			fstat(0, &sb1);
-			fprintf(stderr, "teld child: tty3 %d rdev %o vs %o\n",
-			    t3, sb2.st_rdev, sb1.st_rdev);
-		}
 		execl("/bin/login", "login", 0);
 		execl("/bin/sh", "sh", 0);
 		perror("exec");
 		exit(1);
 	}
-	write(pm, buf, n);	/* the first chunk from the V6 */
+	/* Do NOT write the first chunk to the pty yet: login flushes the tty
+	   input in its TIOCSETP startup (TIOCSETP flushes FREAD) and would
+	   lose the first bytes (we saw the user name arrive as "oot").
+	   Hold it and deliver it after login's prompt shows up. */
+	nfirst = 0;
+	for (m = 0; m < n; m++)
+		if (buf[m] != '\r')
+			first[nfirst++] = buf[m];
 	for (;;) {
 		FD_ZERO(&rf);
 		FD_SET(ctl, &rf);
@@ -135,7 +132,6 @@ char **argv;
 			break;
 		if (FD_ISSET(ctl, &rf)) {
 			k = read(ctl, buf, sizeof(buf));
-			fprintf(stderr, "teld: ctl %d\n", k);
 			if (k <= 0)
 				break;
 			/* the V6 tn sends CR LF for a newline (it duplicates a
@@ -150,10 +146,18 @@ char **argv;
 		}
 		if (FD_ISSET(pm, &rf)) {
 			k = read(pm, buf, sizeof(buf));
-			fprintf(stderr, "teld: pm %d\n", k);
 			if (k <= 0)
 				break;
 			write(ctl, buf, k);
+			if (k >= sizeof(buf))
+				k = sizeof(buf) - 1;
+			buf[k] = 0;
+			if (nfirst && strstr(buf, "login:")) {
+				/* login's prompt is out: the TIOCSETP flush is
+				   done, feed it the chunk we held back */
+				write(pm, first, nfirst);
+				nfirst = 0;
+			}
 		}
 	}
 	kill(child, 9);

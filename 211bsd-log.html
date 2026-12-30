@@ -1770,5 +1770,51 @@ nextпроблема suspected in login's getpass reading /dev/tty — the ctty
 question? (fstat rdev of /dev/tty fd = 9,0, not the pty's 11,0 — though on
 this OS /dev/tty may always report 9,0).  To be continued.</p>
 
+
+<h2>68. Login over NCP solved: login's TIOCSETP startup flushes the pty input — hold the first chunk until the prompt <span class="date">30 Dec 2026</span></h2>
+
+<p>The "Login incorrect" mystery turned out to be simple data loss at login startup:
+the username arrived as <code>oot</code> (first char gone) — the pty just got
+"root\n" before login finished its tty setup, and login does
+<code>ioctl(0, TIOCSETP, &sgttyb)</code> which <b>flushes the input queue</b>
+(TIOCSETP = set and flush FREAD). Proof: a debug-instrumented login (built
+from /usr/src/bin/login on the bsd, printf at every step) printed
+<code>USER=[oot]</code>, <code>SALT=[xx]</code>, then
+<code>DBG p=[mPX8Gir1IO8tc] pw=[mPX8Gir1IO8tc]</code> once the pieces fit.
+(Also learned: getpass() reads /dev/tty — needs the pty to be the ctty;
+that part of the earlier tty work was right — TIOCNOTTY zeroes p_pgrp and
+ttyopen() takes a terminal as ctty only when p_pgrp == 0, per 2.11BSD
+sys/tty.c ttyopen().)</p>
+
+<p>Fix in teld: don't write the first chunk (the user's first typing, which
+arrived BEFORE login was even forked) straight to the pty. Hold it, and
+deliver it when the pty output contains "login:" (the prompt is printed
+after the flush, so the input then survives):
+
+<pre>
+	nfirst = 0;
+	for (m = 0; m &lt; n; m++)
+		if (buf[m] != '\r')
+			first[nfirst++] = buf[m];
+	...
+	if (FD_ISSET(pm, &amp;rf)) {
+		k = read(pm, buf, sizeof(buf));
+		...
+		write(ctl, buf, k);
+		buf[k] = 0;
+		if (nfirst &amp;&amp; strstr(buf, "login:")) {
+			write(pm, first, nfirst);
+			nfirst = 0;
+		}
+	}
+</pre>
+
+<p>Result (clean run, stock /bin/login restored): V6 <code>tn 41 1</code> →
+<code>Open</code> → <code>login:</code> → root → <code>Password:</code> →
+<code>erase, kill ^U, intr ^C</code> → shell prompt <code>#</code> →
+<code>ls</code> shows the 2.11BSD root → <code>^D</code> closes the session
+back to the V6.  Syslog: <code>login: ROOT LOGIN ON ttyp0</code>.
+The whole cycle works over NCP, host 41 (V6) → host 2 (2.11BSD) socket 1.</p>
+
 </body>
 </html>
