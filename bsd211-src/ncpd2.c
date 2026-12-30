@@ -48,6 +48,9 @@ struct sess sess[NSESS];
 int dancer = -1;		/* session whose RFC dance is in progress */
 int dance_age = 0;		/* seconds the dance has been waiting */
 int inb_state = 0;		/* inbound (server) connection: 0 idle, 1 A sent, 2 B sent, 3 C sent, 4 open */
+int inb_strpending = 0;
+char inb_out6[10];
+int inb_dlink = 0;		/* the V6's data-connection link (from its rts) */
 char inbX[4];			/* the initiator's socket bytes */
 int inb_link;
 
@@ -122,9 +125,9 @@ int n;
 				write(sess[i].fd, b+17, cnt);
 				break;
 			}
-		if (i == NSESS && inb_state == 4 && ip->il_link == inb_link) {
+		if (i == NSESS && inb_state == 4 && ip->il_link == inb_dlink) {
 			V("ncpd: inb echo n=%d\n", cnt);
-			senddata(b+17, cnt, inb_link);
+			senddata(b+17, cnt, inb_dlink);
 		}
 		out4[0] = 4;
 		out4[1] = ip->il_link;
@@ -257,6 +260,50 @@ int n;
 		if (op == 11) {
 			V("ncpd: peer err %o %o %o\n", b[p+1]&0377, b[p+2]&0377, b[p+3]&0377);
 		}
+		/* inbound data connection (V6 initiates after the ICP socket-number):
+		   its str -> remember; its rts -> answer (hhrts + hhstr + ALL) */
+		if (op == 2 && dancer < 0 && inb_state == 2 && (b[p+7] | b[p+8]) != 0) {
+			inb_out6[0] = 1;
+			inb_out6[1] = b[p+5];
+			inb_out6[2] = b[p+6];
+			inb_out6[3] = b[p+7];
+			inb_out6[4] = b[p+8];
+			inb_out6[5] = b[p+1];
+			inb_out6[6] = b[p+2];
+			inb_out6[7] = b[p+3];
+			inb_out6[8] = b[p+4];
+			inb_strpending = 1;
+			V("ncpd: inb str pending\n");
+		}
+		if (op == 1 && dancer < 0 && inb_state == 2 && inb_strpending &&
+		    b[p+9] >= 2 && b[p+9] <= 71) {
+			inb_out6[9] = b[p+9];
+			sendhh(inb_out6, 10);
+			inb_strpending = 0;
+			out3[0] = 2;
+			out3[1] = b[p+5];
+			out3[2] = b[p+6];
+			out3[3] = b[p+7];
+			out3[4] = b[p+8];
+			out3[5] = b[p+1];
+			out3[6] = b[p+2];
+			out3[7] = b[p+3];
+			out3[8] = b[p+4];
+			out3[9] = 040;
+			sendhh(out3, 10);
+			out4[0] = 4;
+			out4[1] = b[p+9];
+			out4[2] = 0;
+			out4[3] = 1;
+			out4[4] = 0;
+			out4[5] = 0;
+			out4[6] = 0;
+			out4[7] = 040;
+			sendhh(out4, 8);
+			inb_dlink = b[p+9];
+			inb_state = 4;
+			V("ncpd: inb data conn open link=%d\n", inb_dlink);
+		}
 		/* ---- inbound (server) side: accept RFC to our socket 1 ---- */
 		if (op == 1 && dancer < 0 && inb_state == 0 && b[p+8] == 1 &&
 		    b[p+9] >= 2 && b[p+9] <= 71) {
@@ -283,13 +330,13 @@ int n;
 			V("ncpd: inb A sent\n");
 		}
 		if (op == 4 && inb_state == 1) {
-			/* their ALL answer to A: send B (our send-socket str) */
-			out3[0] = 2; out3[1] = 0; out3[2] = 0; out3[3] = 0; out3[4] = 021;
-			out3[5] = inbX[0]; out3[6] = inbX[1]; out3[7] = inbX[2]; out3[8] = inbX[3];
-			out3[9] = 040;
-			sendhh(out3, 10);
+			/* their ALL answer to A: the file is now in "socket number
+			   wait" (fs_uisnw) - send our socket number as 4-byte data
+			   on the link (fi_ssn: [0][0][lo][hi]) */
+			out3[0] = 0; out3[1] = 0; out3[2] = 4; out3[3] = 020;
+			senddata(out3, 4, inb_link);
 			inb_state = 2;
-			V("ncpd: inb B sent\n");
+			V("ncpd: inb socket number sent\n");
 		}
 		if (op == 1 && dancer < 0 && inb_state == 2 && b[p+9] == inb_link) {
 			/* their rts: send C (our receive-socket rts with the link) */
