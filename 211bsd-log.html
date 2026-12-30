@@ -719,5 +719,21 @@ daemon files our sockets under host 41, not 0.</p>
 last two bytes are the socket number. The hhstr we got back (foreign 0001, local
 0000) came from a wildcard/general listen matched via rfc_glsn.</p>
 
+
+<h2>28. The HH Ldr spam is the fake-host reports again — and the wakeup after our RFC failed <span class="date">30 Dec 2026</span></h2>
+
+<p>netstat -i on the 2.11BSD now shows Ipkts 660 and climbing by 2 every ~10 s — the
+same cadence as the “IMP:HH Ldr format” lines on the V6 console. Our filter drops
+these silently (il_mtype==0, il_host ≥ 252), so no console output; the V6, whose
+check order differs, prints the complaint. Nothing to do with our RFC — the world's
+background fake-host reports are simply flowing again (they went quiet when imp1 was
+restarted earlier).</p>
+
+<p>Meanwhile the daemon's console shows “kw_write: write error: 13” and
+“W: wakeup file: 3 2 352 244 0 377 61 40” right after the RFC match, and our next
+ALL link 2 → hherr hhe_nxs. So the listening socket was matched and answered
+(hw_rfc, state ss_open, fi_sopn), but the wakeup to the file owner errored (13) and
+the socket did not survive to be found by hl_find() in the ALL.</p>
+
 </body>
 </html>
