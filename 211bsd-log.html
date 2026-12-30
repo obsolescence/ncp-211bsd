@@ -735,5 +735,18 @@ ALL link 2 → hherr hhe_nxs. So the listening socket was matched and answered
 (hw_rfc, state ss_open, fi_sopn), but the wakeup to the file owner errored (13) and
 the socket did not survive to be found by hl_find() in the ALL.</p>
 
+
+<h2>29. What errored: a wakeup for the kernel's ICP socket (kw_sinx=2) <span class="date">30 Dec 2026</span></h2>
+
+<p>Decode the failed write: the daemon's errno 13 is EACCES (V6 h/user.h), and the
+logged kw_buf starts 3 2 … → kw_op=3 (kwi_redy, “W: wakeup file”), kw_sinx=2 =
+ksx_icp (kwrite.h). So the file the daemon tried to wake after our RFC match was the
+kernel-side ICP socket — we hit the Initial Connection Protocol listener (the
+general listen on socket 0001).</p>
+
+<p>The kernel side: ncpwrite() → ncpoptable[3] = wf_ready(): sets FERR or FOPEN on the
+netfile, wakeup(fp), returns 0 or ENCPINV(43) — none of them EACCES, so where 13
+comes from is still open. The follow-up ALL link 2 got hhe_nxs.</p>
+
 </body>
 </html>
