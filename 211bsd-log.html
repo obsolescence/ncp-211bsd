@@ -848,5 +848,22 @@ p=6160 al=41410 sf=2 a=12 24400 f=5000 51, and ncpd prints “fam=3 ad=12 24400�
 op=9 → “ncpd: sent 20” → the hherp comes back → “ncpd: op=10”. recvfrom
 addressing is correct end-to-end.</p>
 
+
+<h2>34. ncpd answers an RFC: hhrts → hhstr (accepted) <span class="date">30 Dec 2026</span></h2>
+
+<p>Gave the daemon a first piece of real NCP: in handle() the command loop now
+recognises an hhrts (op 1) addressed to our listener socket 0,0,0,1 with a link
+2–71, and answers with hhstr (op 2): sockets swapped (fskt←their lskt,
+lskt←their fskt) and byte size 32. Built with cc, started, and sent ourselves an
+RFC using a copy of rfc.c pointed at 10.0.0.41 (rfcself). Console:</p>
+
+<pre>ncpd: hh cnt=10 / ncpd: op=1 / ncpd: sent 28 / ncpd: rts-&gt;str
+recv=28  17 0 0 0 7 0 0 51 0 0 0 200 0 10 0 12 0 1 0 0 0 0 0 0 0 1 2 0   (our own RFC, looped)
+ncpd: op=2   (the looped-back hhstr)</pre>
+
+<p>So the daemon now accepts a receiver-to-sender RFC: the same exchange the V6
+daemon produced in §25 (hhstr: foreign 0,0,0,1, local 0,0,0,0, byte size 32).
+Next: keep connection state per link and look at the data commands (inr/ins/…).</p>
+
 </body>
 </html>
