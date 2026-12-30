@@ -21,6 +21,7 @@
 #include <fcntl.h>
 
 int ctl;
+int ascii = 1;		/* transfer mode: ascii (default) or image */
 char buf[1024];
 
 conn()
@@ -113,6 +114,11 @@ main()
 					reply("230 User Logged in\r\n");
 				} else if (!strncmp(line, "type ", 5)) {
 					i = line[5];
+					if (i == 'a' || i == 'A')
+						ascii = 1;
+					else if (i == 'i' || i == 'I' || i == 'l' ||
+						 i == 'L')
+						ascii = 0;
 					if (i == 'a' || i == 'i' || i == 'l' ||
 					    i == 'A' || i == 'I' || i == 'L')
 						reply("200 Last command flushed\r\n");
@@ -191,7 +197,7 @@ char *name;
 dostor(name)
 char *name;
 {
-	int f, fd, k;
+	int f, fd, k, i, j;
 	char dbuf[512];
 
 	f = creat(name, 0644);
@@ -202,8 +208,18 @@ char *name;
 	reply("255 SOCK 1029\r\n");
 	reply("250 File transfer started correctly\r\n");
 	fd = dataopen(5, 4);
-	while ((k = read(fd, dbuf, sizeof(dbuf))) > 0)
-		write(f, dbuf, k);
+	while ((k = read(fd, dbuf, sizeof(dbuf))) > 0) {
+		if (ascii) {
+			/* the V6 sends CRLF: store lines LF */
+			j = 0;
+			for (i = 0; i < k; i++)
+				if (dbuf[i] != '\r')
+					dbuf[j++] = dbuf[i];
+			if (j)
+				write(f, dbuf, j);
+		} else
+			write(f, dbuf, k);
+	}
 	close(fd);
 	close(f);
 	reply("252 File transfer completed ok\r\n");

@@ -1983,5 +1983,15 @@ the mailer: after a fresh V6 boot start only smalldaemon and the mailer
 this time.  After the 256 the mailer sends 5 stray bytes ("fYE\r\n")
 before closing — harmless (our ftpd answers 500 and the session ends).</p>
 
+
+<h2>75. ftpd: ASCII-mode CR strip on STOR (type a/i tracked) <span class="date">31 Dec 2026</span></h2>
+
+<p>The V6 userftp's default mode is ASCII: its put() maps LF to CRLF before
+sending, so /usr/src/upfile came out 19 bytes with a CR.  ftpd now tracks
+the TYPE command (a → ascii, i/l → image) and in ascii mode drops the CRs
+while storing.  Verified: put testfile upfile2 → /usr/src/upfile2 is 18
+bytes "hello-from-211bsd\n" (no CR).  (RETR works either way: the V6's
+crlf_to_lf leaves bare LFs alone.)</p>
+
 </body>
 </html>
