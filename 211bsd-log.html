@@ -1615,5 +1615,37 @@ working afterwards (session 0 on link 7). Also fixed fsedit.write_file_data
 to reuse the existing block pointers (a same-size rewrite no longer leaks
 the file's blocks — that's what had eaten the V6 disk's free list).</p>
 
+
+<h2>63. FTP login works (crypt password reset); LIST shows the data connection: the V6 sends "255 SOCK 1029" and a bare str from a relative open <span class="date">30 Dec 2026</span></h2>
+
+<p>srvrftp's pass() compares <code>&lt;user&gt;:crypt(password)</code> against
+/etc/passwd — the field is a V6 crypt(3) hash, so a guessed plaintext
+fails (431). A 47-byte program on the V6 (<code>printf("%s\n",
+crypt("secret"))</code> → <code>p2e240B0</code>; written with ed — the
+console's cat+^D did not give EOF) gave the hash; /etc/passwd's ftp line
+was edited to <code>ftp:p2e240B0:</code>. Now:</p>
+
+<pre>USER ftp        → 330 Enter PASS Command
+PASS secret     → 230 User Logged in
+LIST            → 255 SOCK 1029</pre>
+
+<p>After the SOCK reply the daemon receives ONE host-host message:
+<code>op=2  fskt 0,0,4,5  lskt 0,0,0,4  lnk_bs 10(oct)</code> — an str (not
+an RFC) with no ICP exchange in front: the ftp server did a RELATIVE
+open (openparam o_relid=1 → the control connection's file, o_type =
+RELATIVE|DIRECT|INIT, o_lskt=U4/U5, o_fskt=U4+1/U5+1) and the V6 kernel
+turned the relative offsets into absolute socket numbers (kr_odrcw:
+skt_off() off the relative file's f_sbase; 1029 = 0x405 = our data
+socket number, [0,0,4,5]). The daemon has no handler for a bare str (the
+S_INB phase-2 one needs the ICP socket-number exchange first), so nothing
+was answered and the V6's data open stayed pending. On the V6 side the
+kernel log shows: an ncw for a new file (123070), the send of the str,
+then the control connection's cleanup when our ncpc pipeline ended.</p>
+
+<p>Next: answer the bare str like the data-connection dance (hhrts with a
+picked link + hhstr + ALL, fields swapped) and see if the V6's data open
+completes; then decide how the bytes get to a bsd client (the daemon has
+no listener/socket-number API for a second connection yet).</p>
+
 </body>
 </html>
