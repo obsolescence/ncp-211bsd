@@ -1470,5 +1470,43 @@ while link=3 n=1…), /tmp/o1 = 41 bytes (login root, echo AAAAA, prompt),
 of the ALL — the V6 goes silent (the dance stalls), so the ALL answer is
 the one that works.</p>
 
+
+<h2>59. Inbound RFC (server side): the swap rule, the V6's debug log, and a dance timeout <span class="date">30 Dec 2026</span></h2>
+
+<p>Tried to make ncpd accept an inbound connection: on the V6, the user telnet
+<code>tn 41 1</code> (tn host socket) sends an hhrts to our socket 1. Our
+daemon's dump: <code>op=1 [1][0,0,4,50][0,0,0,1][4]</code> — the initiator's
+socket [4,050oct], our socket 1, its proposed link 4.</p>
+
+<p>Turning on the V6 daemon's own debug log helps a lot: start it as
+<code>/usr/net/etc/smalldaemon x</code> (argc&gt;1 → toggle_debug(); also
+signal 11 toggles) — it then prints every kernel write and every protocol
+message read (<code>R: Protocol from: 51 / STR: …</code>). With it we saw our
+first answer arrive and be silently ignored.</p>
+
+<p>Cause, from the V6 source (skt_util.c get_skt, hr_proc.c hr_cpsk):
+get_skt matches <code>p-&gt;s_lskt-&gt;word == skt_req.s_lskt-&gt;word</code>,
+and hr_cpsk fills skt_req from an incoming command as: local socket ←
+command bytes 7,8 (bytes 5,6 must be zero), foreign socket ← bytes 1..4.
+So our answer's socket fields must be the RFC's fields <b>swapped</b>:
+<code>[2][b[p+5..8]][b[p+1..4]][040]</code>. With the swap the V6 MATCHED
+it: <code>#ncw op=2 id=122606 st=96</code> (modify, open|ddat) and then
+<code>W: send to net … 4 4 0 1 0 0 0 40</code> — the V6 sends an ALL
+(link 4, 1 msg, 32 bits). But the V6's own open still doesn't complete
+(tn never prints “Open”, no kw_rdy 0): our next message (a str) hit the now
+ss_open socket, where skt_oper[si_rfc][ss_open] = so_ignr — ignored. What
+the initiator expects next (a pair of answers? an rts?) is still open;
+skt_oper's matrix and rfc_util/fi_sopn are the reference.</p>
+
+<p>Side finding: a dance that never gets its rts left <code>dancer</code>
+set for ever and every later session stuck at S_PEND (session 1 with no
+RFC sent). Added a timeout: select() with a 5 s timeval (needs
+<code>&lt;sys/time.h&gt;</code> on 2.11BSD for struct timeval), a
+<code>dance_age</code> counter, and after 45 s the dancing session is closed
+and freed (“dance timeout, session N freed”).</p>
+
+<p>After all of this: single pipeline (37 bytes) and the telnet+FTP pair
+(41 / 336 bytes) still pass.</p>
+
 </body>
 </html>
