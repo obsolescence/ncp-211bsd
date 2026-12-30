@@ -15,6 +15,7 @@
   .status { background: #eef4ea; border: 1px solid #9ab; padding: 0.6em 0.9em; }
   .bugbox { background: #fff6e0; border: 2px solid #b8860b; border-radius: 4px; padding: 0.6em 0.9em; margin: 1.5em 0; }
   .findbox { background: #e8f1fb; border: 2px solid #2b6cb0; border-radius: 4px; padding: 0.6em 0.9em; margin: 1.5em 0; }
+  .retractbox { background: #fdecec; border: 2px solid #b03030; border-radius: 4px; padding: 0.6em 0.9em; margin: 1.5em 0; }
   ul { padding-left: 1.3em; }
   li { margin-bottom: 0.25em; }
   table { border-collapse: collapse; margin: 0.6em 0; font-size: 0.88em; }
@@ -64,6 +65,15 @@ is the byte at address 43, not an error code. An instrumented V6 kernel shows th
 real write error is 43 = ENCPINV from wf_ready() (fp-&gt;f_netnode[f_rdnode] already
 non-zero), sent after the connection waits timed out. Not a 2.11BSD bug — it is
 V6 (Illinois Network Unix) side.</p>
+
+<p class="retractbox"><strong>Retraction.</strong> Wherever this log (sections 26–38) speaks
+of an “EACCES 13” write error on the V6 daemon and leaves open that something
+2.11BSD-side might be at fault — that is withdrawn. There was no EACCES: the
+daemon's <code>log_bin("kw_write: write error", errno, 1)</code> passes errno's
+<em>value</em> where log_bin reads a pointer, so the printed “13” is the byte at
+address errno; the real error was 43 = ENCPINV, returned by wf_ready() after the
+60-second connection timer (kr_timo) fired. The 2.11BSD side had no bug in this
+episode. (The separate 2.11BSD ACC-driver bug, §33, is unaffected and stands.)</p>
 
 <h2>1. The decision: re-host, not port <span class="date">29 Dec 2026</span></h2>
 
