@@ -1072,5 +1072,32 @@ getty prompt, root login (no password), shell prompt “# ”, command echo hi �
 New tools in /usr/src on the 2.11BSD: lsend3.c (sends “root\r\n”), lsendx.c
 (sends argv[1] + CRLF, with the 5-byte host-host leader).</p>
 
+
+<h2>45. Checkpoint: an interrupted install broke the 2.11BSD boot — recovery notes <span class="date">30 Dec 2026</span></h2>
+
+<p>After the working session of §44 I removed the kernel debug printfs from
+if_imp.c and rebuilt. Then a reboot was issued only 3 s after “make install” —
+the install was cut in half: /unix was written (160588 B) but /netnix was left
+0 bytes (mode 600). The boot loader now printed a stream of “bn void N” lines
+(boot bmap: file block missing) and died with “Trap stack push abort, PC 004767”.
+The default 2.11BSD boot was broken; the host image was untouched otherwise.</p>
+
+<p>What was learned rescuing it: at “Press &lt;CR&gt; to boot, or any other key to
+abort” press another key → a “: ” prompt where any kernel can be named:
+<code>ra(0,0,0)unix.orig</code> boots the backup kernel (an /unix.orig and
+/netnix.orig pair exist on the disk). /etc/fstab: / is ra0a, swap ra0b,
+/usr is ra0g, /home is ra0h — in single-user mount /dev/ra0g /usr.
+The build tree /usr/src/sys/NCP211 has unix (160588) and netnix (78933), and
+/usr is fine. /unix (inode 4) and /netnix (inode 6) were replaced by the install;
+unix.orig=inode 9, netnix.orig=inode 11 in the root directory. The kernel and
+netnix are a matched pair — booting the old unix.orig with the new netnix now
+panics “Unexpected net trap (2)”.</p>
+
+<p>Checkpoint taken at this point: testbed/images/bsd211.dsk.bak-checkpoint1 and
+v6.dsk.bak-checkpoint1 (full copies), this log committed. Restore = copy the
+backup over bsd211.dsk. To trial-repair: boot unix.orig as above, then either
+restore the old pair (rename inodes) or reinstall the new pair with a proper
+wait before rebooting.</p>
+
 </body>
 </html>
