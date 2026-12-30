@@ -89,6 +89,7 @@ int n;
                 return;
         if (ip->il_link != 0) {
                 cnt = ((b[14]&0377) << 8) | (b[15]&0377);
+                V("ntel: data link=%d n=%d\n", ip->il_link, cnt);
                 write(1, b+17, cnt);
                 out4[0] = 4;
                 out4[1] = 2;
