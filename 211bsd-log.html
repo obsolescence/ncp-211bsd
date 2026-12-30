@@ -1099,5 +1099,47 @@ backup over bsd211.dsk. To trial-repair: boot unix.orig as above, then either
 restore the old pair (rename inodes) or reinstall the new pair with a proper
 wait before rebooting.</p>
 
+
+<h2>46. The 2.11BSD is back: accnordy=0, a stale simh holding the IMP UDP port, and the session works again <span class="date">30 Dec 2026</span></h2>
+
+<p>From the §45 checkpoint the disk was bootable only via unix.orig (single user).
+The repair, step by step:</p>
+
+<ol>
+<li><b>Directory entries.</b> The root directory is variable-length records
+(ino u16, reclen u16, namelen u16, name); the earlier fixed 16-byte read was wrong.
+Patched the "unix" and "netnix" records to the still-intact inodes of the .orig pair
+(641/642). fsck then wanted manual answers: reconnect the unreferenced new inodes
+(129, 133), adjust link counts. After a full fsck pass and reboot, the system came up
+normally again with the new kernel (160588) and netnix (78933).</li>
+
+<li><b>acc0: imp doesn't respond, icsr=488&lt;IMPBSY,RDY,WEN&gt;.</b> That is if_acc.c
+accinputreset(): the loop that writes IN_MRDY never sees HRDY. Cause: the §15
+"ready-line flap" experiment had left <code>int accnordy = 1;</code> in if_acc.c —
+with accnordy the driver writes 0 instead of IN_MRDY (no HRC, no HR bit) so the
+reset loop times out. Set <code>accnordy = 0</code>, rebuild, install, reboot:
+ifconfig imp0 10.0.0.41 passes again.</li>
+
+<li><b>Networks down again.</b> ifconfig was fine but ping said ENETDOWN. netstat -i
+showed Ipkts 0/Opkts 0. The reason turned up in the simh startup output:
+<code>%SIM-ERROR: Can't open Datagram socket on 32141</code> and
+<code>Can't open network port: 4000</code> — “Address already in use”. An old
+pdp11-imp (bsd.ini) process from hours before was still alive and held the UDP
+socket, so the current simh's IMP device was <b>not attached</b> (simh "show imp").
+Killing the stale process and re-up'ing bsd fixed it: dz 4000 listening, imp
+attached. Then the sequence from §16: ifconfig imp0 10.0.0.41 (3 NOOPs out),
+ifconfig imp0 up (Ipkts grows), restart imp2 so the IMP runs its init → imp_state
+IMPS_UP → ping goes out (no ENETDOWN).</li>
+</ol>
+
+<p>Then the same ncpd as §44, on the clean kernel (no debug printfs): the dance,
+the getty's “login: ”, root, the shell “# ”, <code>echo hi</code> → “hi”,
+<code>ls /</code> → the listing. NCP over the 2.11BSD IMP chain works again, with
+a quiet console.</p>
+
+<p>Also saved the 2.11BSD-side sources (ncpd.c, lsendx.c, lsend2/3, lsend, ldata,
+hh, echo, rfc, rfcself, selfeco, rimp, dump, all, t) into the repo as
+<code>bsd211-src/</code> — they had been living only on the disk image.</p>
+
 </body>
 </html>
