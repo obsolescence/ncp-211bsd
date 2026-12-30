@@ -568,5 +568,38 @@ side effect of our test message to host 0.</p>
 the raw socket like any other DATA message with link 0 — the NCP process must
 recognise and ignore them by their leader (host slot 3 / FOR_IMP).</p>
 
+
+<h2>20. What the flood really is: IMP 40's fake-host statistics reports, with no NCC to receive them <span class="date">30 Dec 2026</span></h2>
+
+<p>Research: RFC 218 (Cosell, 1971) says the IMP status reports “remain with the
+statistics program on fake host 3”. RFC 690: the fake host addresses are “the four
+highest host numbers (e.g. IMP Teletype will be host 252)”. The IMP 3050 source has
+NH=4 real hosts and FH=4 fake hosts — 0=TTY, 1=DDT, 2=TRACE, 3=STAT issues — and its
+background loop (BACKST) addresses its reports to the NCC IMP (BBNIMP). When that
+IMP is dead the loop falls back:</p>
+
+<pre>          LDA RUT+BBNIMP
+          SMI 0"A"RUTDED /IS NCC IMP UP?
+          JMP BACKST     /YES
+          LDX MINIMP     /MUST FIND RANDOM IMP UP
+BKWD1:    LDA RUT+NIMP X ...
+          SNZ 0"A"RUTUS  /DON'T USE OURSELVES EXCEPT AS A LAST
+          ...
+          ERA (DESTH 0 FORIMP)     /TO DISCARD</pre>
+
+<p>In our two-IMP test bed there is no IMP 5, so every IMP keeps re-mailing its
+statistics/background messages to a random reachable IMP — and IMP 40 picks us
+(IMP 41). A dump program on the 2.11BSD (raw AF_IMPLINK, protocol 0, hex print)
+caught them: 76 and 118 bytes, leader = format 017 (new 96-bit), mtype 0 (DATA),
+htype 7, <b>host 0377 = 255</b> (fake host 3, STAT), <b>imp 40</b> (source IMP 40),
+link 0, il_length 0200 = 512 bits and 0350 = 848 bits (matching 76-12 and 118-12
+bytes). The 2.11BSD driver does not check the host field at all, so every one of
+these fake-host messages is queued to impintr and passed to raw_input — hence the
+endless “impintr … mt=0 lk=0”. Restarting imp1 (IMP 40) stops it; V6 reacted with
+its own “IMP:HH Ldr format”.</p>
+
+<p>Fix to make: drop messages whose il_host is a fake-host address (&gt;= 252) in
+impinput, before they reach the raw queue.</p>
+
 </body>
 </html>
