@@ -1247,5 +1247,25 @@ to leave the console echo-less until a manual <code>stty echo</code>. ntel now
 saves the sgttyb and installs a SIGINT handler that restores it and exits:
 Ctrl-C and the prompt is normal again.</p>
 
+
+<h2>52. Two loose ends from the night: data-link confirm, and v6boot must start from a fresh boot <span class="date">30 Dec 2026</span></h2>
+
+<p><b>Data link confirmation.</b> With -v, ntel now also prints each incoming
+data message's link and length. The FTP greeting arrives as two data messages
+on link 2: n=4 (“300 ”) and n=36 (“NOSC-SDL Unix Server FTP -- Hello!\r\n”) —
+and each is answered with our ALL, which the V6 accepts (its next ALL grant
+follows). So the link is right; the FTP “330” silence is elsewhere.</p>
+
+<p><b>v6boot needs a fresh boot.</b> Running tb.py v6boot a second time against
+an already-running V6 (its console at a “#” prompt) does not reboot: the boot
+script’s commands just land in the shell — smalldaemon says “Unable to open
+ncp-kernel file” and the NCP state is left odd (the next ./ntel gets an op=2
+str with lskt 0 and our code takes the str→all path: silence). Recovery:
+<code>tb.py down v6; tb.py up v6</code> — wait for the “!” boot prompt — then
+<code>v6boot</code>; the normal dance is back (login: ok). Also normal: v6boot’s
+“wait_for /Daemon process number/ timed out after 120s” when the console is
+busy with “IMP:HH Ldr format” spam — svrtel is still up (“server: Awaiting
+connection”) and NCP works.</p>
+
 </body>
 </html>
