@@ -1881,5 +1881,19 @@ that is normal; the NCP tests are the real check.  The Makefile works
 imp1 imp2 v6, v6boot, up bsd, console root, /usr/src/netstart, restart
 imp2, use.</p>
 
+
+<h2>72. Pause point saved: checkpoint16 + source snapshot (before the FTP server) <span class="date">31 Dec 2026</span></h2>
+
+<p>State at the pause, saved before starting the srvrftp-compatible server:
+<div>disk images: <code>testbed/images/{bsd211,v6}.dsk.bak-checkpoint16</code>
+(sync first).</div>
+<div>source: git tag <code>checkpoint16</code>; tar of bsd211-src +
+testbed scripts in <code>~/Documents/x5/obsobackup-ncp211bsd-20261231/</code>.</div>
+The testbed is up (imp1 imp2 v6 bsd), ncpd2 + teld running on the bsd,
+console at a root <code>#</code> prompt, V6 just said "You have mail.".
+Everything in §69-71 is what the suite does; the open item is the
+2.11BSD-side FTP server (socket 3) which also carries the MAIL command
+for inbound mail.</p>
+
 </body>
 </html>
