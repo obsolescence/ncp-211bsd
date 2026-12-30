@@ -14,6 +14,7 @@
   .note { background: #f5f5f2; border-left: 3px solid #999; padding: 0.4em 0.8em; }
   .status { background: #eef4ea; border: 1px solid #9ab; padding: 0.6em 0.9em; }
   .bugbox { background: #fff6e0; border: 2px solid #b8860b; border-radius: 4px; padding: 0.6em 0.9em; margin: 1.5em 0; }
+  .findbox { background: #e8f1fb; border: 2px solid #2b6cb0; border-radius: 4px; padding: 0.6em 0.9em; margin: 1.5em 0; }
   ul { padding-left: 1.3em; }
   li { margin-bottom: 0.25em; }
   table { border-collapse: collapse; margin: 0.6em 0; font-size: 0.88em; }
@@ -55,6 +56,14 @@ garbage, and <code>imp_leader_to_addr()</code> reads sin_addr 0 &mdash; the sour
 every received message is wrong (recvfrom &ldquo;from&rdquo;: 0,024400 instead of 012,024400 for
 10.0.0.41). Fix: drop the <code>&amp;</code>. Worth a note to Johnny Billquist, the 2.11BSD
 maintainer.</p>
+
+<p class="findbox"><strong>Mystery solved: the “EACCES 13” is a red herring (§39).</strong>
+The V6 daemon logs <code>log_bin("kw_write: write error", errno, 1)</code> — passing the
+<em>value</em> of errno where log_bin reads a pointer: the number printed (13 octal)
+is the byte at address 43, not an error code. An instrumented V6 kernel shows the
+real write error is 43 = ENCPINV from wf_ready() (fp-&gt;f_netnode[f_rdnode] already
+non-zero), sent after the connection waits timed out. Not a 2.11BSD bug — it is
+V6 (Illinois Network Unix) side.</p>
 
 <h2>1. The decision: re-host, not port <span class="date">29 Dec 2026</span></h2>
 
@@ -928,6 +937,33 @@ premature-close error). A test data message on link 2 (lsend.c: 12-byte leader
 il_link=2 + “hello\r\n” to 10.0.0.40, sendto=20, RFNM back) got no answer —
 the connection was already being torn down. The 13 is back in the very same
 spot: the daemon's write() of a kw_rdy to /dev/ncpkernel fails with EACCES.</p>
+
+
+<h2>39. EACCES-13 debunked with a rebuilt V6 kernel: log_bin(errno by value) — real error 43 ENCPINV after a timeout <span class="date">30 Dec 2026</span></h2>
+
+<p>Instrumented the V6 kernel: in ncpk/ncpio.c ncpwrite() print “#ncw op=…” and the
+wf_* return (“#ncw ret=%d ue=%d”); in ken/trap.c after trap1() print “#E13” if
+u.u_error==13. Rebuilt on the V6: run from /usr/sys/conf with an absolute dir —
+“sh /usr/sys/compile /usr/sys/wkacc” (plain “sh compile wkacc” there creates
+conf/wkacc with the default rk config: wrong) — then “sh /usr/sys/loadit /usr/sys
+/usr/sys/wkacc”, cp /usr/sys/wkacc/unix /rlnew (43886 B, was 43738), reboot.</p>
+
+<p>With the dance re-run (fresh V6, ncpd restarted), every kw_write returns 0
+(“#ncw ret=0 ue=0”) — through the RFC/STR/ALL/socket-number/data-RFC exchange.
+Then after the V6's ALL (op 4) and its op=7 timeout entries (~1 min):
+#ncw op=4 ×2 (clean) → #ncw op=3 st=49 → ret=0 (kw_rdy EDAEIO succeeds!) →
+“Old Telnet server: Open failure.” → #ncw op=1 id=122606 (new open) →
+#ncw op=3 st=49 → <b>ret=43</b> → the “kw_write: write error: 13” line → op=6
+(frlse). And #E13 never printed.</p>
+
+<p>So no EACCES at all: log_bin(s,v,n) takes v as a char pointer and prints its
+bytes; log_bin("kw_write: write error", errno, 1) passes errno's VALUE as the
+pointer, so the “13” is the byte at address 43. The real errno was 43 (ENCPINV):
+wf_ready() returns that when fp-&gt;f_netnode[f_rdnode] is already non-zero. The
+first kw_rdy(49=EDAEIO) did succeed and woke svrtel with an error (Open failure);
+the second attempt (old file id) got ENCPINV. The flow dies by timer: the daemon
+waits ~1 minute after the V6's ALL, then cleans the sockets and fails the open.
+Not a 2.11BSD bug — this is the V6 (Illinois Network Unix) side.</p>
 
 </body>
 </html>
