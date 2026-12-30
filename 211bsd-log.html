@@ -1545,5 +1545,38 @@ CR,LF] — the V6 splits output at will; both halves are echoed back.
 Next: check on the V6 side who reads the socket — nrdwr/netread or the
 daemon (ksb_ddat?) — to see why the echo never reaches tn's stdout.</p>
 
+
+<h2>61. Inbound data confirmed both ways; getting the 2.11BSD IMP back up after a reboot ("Host/Imp dead"); the kernel prints go in impio.c, not vdhio.c <span class="date">30 Dec 2026</span></h2>
+
+<p>After a full reboot of bsd the V6 said <code>Can't connect to host</code> and its
+daemon logged <code>R: Host/Imp dead: 1 7 51 0 0</code> / <code>op=3 ...
+st=49</code> (49 = EDAEIO, "daemon I/O error"): the 2.11BSD's imp0 has no
+address after a reboot, so the IMP considers host 41 dead. Fix (as in the
+skill): on bsd run <code>ifconfig imp0 10.0.0.41</code>, then
+<code>ifconfig imp0</code>, then restart imp2 (down/up) — the IMP's 3 NOOP +
+type 10 come back, "imp0: interface reset", route 10 -> 10.0.0.41 appears.
+The V6 daemon keeps its "host dead" note until the V6 is rebooted (a "host
+up" notification was not seen), so reboot v6 afterwards.</p>
+
+<p>Also: the V6 kernel is built from <code>impio.c</code> + <code>acc.c</code>
+(configuration rl, dh, acc, ptyc) — <code>vdhio.c</code> is NOT compiled (the
+compile script only takes it for a 'vdh' configuration). Kernel printf
+probes for the IMP path must go into <code>/usr/sys/ncpk/drivers/impio.c</code>.</p>
+
+<p>With a printf in impio.c's hh() we see the echo reaching the V6's socket:
+<code>#hh s=117514 fl=10130 n=1</code> (fl = r_flags, n_toncp 040 is clear),
+then the character shows on the console from tn's write(1):
+typing "abcdef" gives <code>n=1 'a'</code> then <code>n=7 "bcdef\r\n"</code>,
+both written between the debug lines; "hello" was 'h' + 'ello' and was missed
+earlier because the word never appears contiguous in the log. So the inbound
+connection moves data both ways: V6 tn <-> our daemon (echo).</p>
+
+<p>The <code>IMP:HH Ldr format</code> spam got a dump too (impio.c, the
+HH-leader check): <code>#hhbad t=100 h=177751 l=0 s=0 p=0 bs=177703 bc=40400</code>
+and alternately <code>bs=177702 bc=2000</code> — garbage leader fields, not
+a real message; it still appears with all IMP simulators stopped (so it is
+local to the V6 kernel/sim). Left as-is: harmless, but it floods the console
+and makes screendumps unreadable.</p>
+
 </body>
 </html>

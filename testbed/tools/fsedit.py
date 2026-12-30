@@ -197,7 +197,9 @@ class V6FSW:
             self.put_inode(ino, mode, i["nlink"], i["uid"], i["gid"], len(data), addr)
         else:
             # large form (ILARG): i_addr[0..6] indirect (256 ptrs each), i_addr[7] double
-            addr = [0] * 8
+            # reuse the existing block pointers when already large, so a
+            # same-size rewrite does not leak the old blocks
+            addr = list(i["addr"]) if (i["mode"] & ILARG) else [0] * 8
             mode = (i["mode"] | IALLOC | ILARG)
             for bn in range(nblk):
                 idx = bn >> 8
