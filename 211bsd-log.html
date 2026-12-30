@@ -508,5 +508,30 @@ init (3 NOPs + type 10) after the host is configured. Either restart the IMP aft
 ifconfig, or add the PDP-10-style “ready change as flag-only datagram” to pdp11_imp.c.
 Next: the NCP layer on top of AF_IMPLINK.</p>
 
+
+<h2>17. AF_IMPLINK raw socket: two bugs — inet_addr's implicit int, and a missing -DIMP <span class="date">30 Dec 2026</span></h2>
+
+<p>First raw-socket attempt: socket(AF_IMPLINK, SOCK_RAW, 77) and sendto() gave ENETUNREACH
+from rimp_output's in_iaonnetof(in_netof(...)) lookup. Cause was in the test program:
+<code>inet_addr()</code> is not declared in &lt;netinet/in.h&gt;, so its 32-bit return was
+taken as a 16-bit int — the address was garbled (a=0x000A0000). Declaring
+<code>u_long inet_addr();</code> fixed it: sendto=21, and the IMP returned an RFNM
+(in mt=5). Note a connected raw socket would not see the RFNM (its faddr check in
+rawintr compares against IMP source address); sendto() clears RAW_FADDR after the
+send, so the socket then takes everything with matching family/protocol (dl_link).</p>
+
+<p>But recv() never returned: instrumentation showed impintr() was never called.
+The cause: machine/net_trap.s guards the NETISR_IMP dispatch with <code>#ifdef IMP</code>,
+and the NCP211 Makefile's OPTS line had <code>-DPIDP11 -DUCB_METER -DINET -DUCB_CLIST</code>
+— no <code>-DIMP</code>. The bit was set but no handler existed. Added -DIMP and did a
+full rebuild.</p>
+
+<p>Now impintr() runs (printf trace), but the kernel traps inside
+<code>imp_leader_to_addr</code> (netnix 014700, pc 014744): “Unexpected net trap (0) …
+panic: net crashed” as soon as the first control message (the NOPs / type 10 from the
+IMP restart) is passed to the raw layer. The same function is called from impinput with
+&amp;sc-&gt;imp_if and works; from impintr it gets the ifnet pointer unwrapped from the
+mbuf (IF_DEQUEUEIF), which is the next thing to inspect.</p>
+
 </body>
 </html>
