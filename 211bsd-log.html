@@ -1430,5 +1430,45 @@ file is involved.</p>
 
 <p>Post-clean disk images: testbed/images/*.bak-checkpoint7.</p>
 
+
+<h2>58. ncpd v0.2: multi-session (session table, select, link demux) — telnet + FTP at the same time <span class="date">30 Dec 2026</span></h2>
+
+<p>ncpd2.c rewritten as a real little daemon: a session table (NSESS 8,
+states S_FREE / S_NEW (accepted, request line pending) / S_PEND (request
+parsed) / S_ACT (link assigned)), one select() over the raw socket, the
+AF_UNIX listener and every session fd. The RFC dance is serialised (a
+<code>dancer</code> pointer — the peer's answers to a dance describe "the"
+connection being set up); data is demultiplexed by <code>il_link</code>; a
+CLS from the peer is matched to a session by its rts socket bytes and closes
+it; client close sends CLS as before. ncpc now kills its parent when stdin
+closes, so pipelines end their session.</p>
+
+<p>First runs: <b>two telnet sessions at once</b> — demux works (the second
+connection's dance runs while the first one's data flows on link 4), and
+when the V6's old telnet server answers the second login with
+“Sorry, no ptys” it sends a CLS for that socket pair — the daemon matched
+it (peer cls → session closed). The V6's svrtel has only one ptyA, so a
+second real login is impossible anyway.</p>
+
+<p><b>telnet + FTP together was broken</b>: the telnet session got 4 bytes
+and stopped. The V6 sent hh ERR (op 11) code 5 = hhe_snc right after our
+answer to the zero-foreign-socket str (the listener's str):
+<code>[13 5 4 2 0 1 0 0 0 40 0 0]</code> — code 5 followed by our ALL
+[4 2 0 1 …] (hr_all: socket found by link 2 but not in ss_open → hw_err
+hhe_snc). The ALL's link was hardcoded 2, which collided with the running
+telnet session's link 2.</p>
+
+<p>Fix: a per-dance <b>proposed link</b> — picklink(): lowest number in
+2..71 not used by an ACT session; it goes into the RFC's link byte
+(out5[9]) and into the zero-str ALL's link byte. Trace now: session 0
+proplink 2 → str-zero all link=2 → rts link=2 — session 1 proplink 3 →
+str-zero all link=3 → rts link=3. Both flows interleave (data link=2 n=9
+while link=3 n=1…), /tmp/o1 = 41 bytes (login root, echo AAAAA, prompt),
+/tmp/o2 = 336 bytes (the FTP HELP list).</p>
+
+<p>Also tried and rejected: answering the zero-str with an hhrts instead
+of the ALL — the V6 goes silent (the dance stalls), so the ALL answer is
+the one that works.</p>
+
 </body>
 </html>

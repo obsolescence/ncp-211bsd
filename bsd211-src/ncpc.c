@@ -23,7 +23,7 @@ main(argc, argv)
 int argc;
 char **argv;
 {
-	int k, lsock;
+	int k, lsock, pp;
 	char line[200];
 	char req[80];
 	char buf[600];
@@ -51,6 +51,7 @@ char **argv;
 	}
 	sprintf(req, "%d %s\n", lsock, host);
 	write(c, req, strlen(req));
+	pp = getpid();
 	if (fork() == 0) {
 		if (gtty(0, &sg) == 0) {
 			saved_sg = sg;
@@ -60,8 +61,11 @@ char **argv;
 		signal(SIGINT, sigint);
 		for (;;) {
 			k = read(0, line, 200);
-			if (k < 1)
+			if (k < 1) {
+				/* stdin closed: close the session (tell the parent) */
+				kill(pp, 15);
 				exit(0);
+			}
 			while (k > 0 && line[k-1] == 10)
 				k--;
 			if (k > 0 && line[k-1] == 13)

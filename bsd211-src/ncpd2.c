@@ -1,11 +1,13 @@
-/* ncpd - user-space NCP daemon for 2.11BSD, v0.1
+/* ncpd - user-space NCP daemon for 2.11BSD, v0.2 (multi-session)
  *
  * AF_UNIX front end on /tmp/ncpsock; AF_IMPLINK raw socket on the wire.
- * Client protocol: connect, send one request line "<lskt> <host>\n"
- * (e.g. "3 10.0.0.40"), then raw bytes flow both ways (the client is
- * responsible for line endings, like ntel).
- * v0.1: one session at a time; the session ends when the client closes.
- * The NCP handshake is ntel's empirical one; the code is ntel's handle().
+ * Client: connect, send one request line "<lskt> <host>\n" (e.g.
+ * "3 10.0.0.40"), then raw bytes flow both ways.
+ * Up to NSESS simultaneous sessions.  The RFC dance is serialised (one
+ * session at a time: the peer's answers during the dance are about "the"
+ * connection being set up); after the rts gives the data link the session is
+ * active and its data is demultiplexed by il_link.
+ * -v turns on the op dump.
  */
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -15,18 +17,36 @@
 #include <stdio.h>
 
 u_long inet_addr();
-int s;
-int curc = -1;
-int curlink = 2;	/* data link of this session (from the peer's rts) */
-int strpending = 0;	/* their send-socket str seen; answer with rts once link known */
-char cls[9];		/* CLS to send when the session ends */
-int havecls = 0;
-int verbose = 0;	/* -v turns on the op dump */
+int s;				/* AF_IMPLINK raw socket */
+int verbose = 0;
 char buf[600];
 char cbuf[600];
 struct sockaddr_in to, from; int fromlen;
-char out2[8]; char out5[16]; char out6[16];
 int hhsz[14] = { 1, 10, 10, 9, 8, 4, 8, 2, 2, 2, 2, 12, 1, 1 };
+
+#define NSESS 8
+#define S_FREE 0
+#define S_NEW 1			/* accepted; request line not read yet */
+#define S_PEND 2		/* request parsed; waiting for the dance */
+#define S_ACT 3			/* link assigned; data flows */
+
+struct sess {
+	int fd;
+	int state;
+	int lsock;
+	char host[20];
+	char cls[9];		/* CLS we send at close (swapped, from the rts) */
+	char rtsf[8];		/* raw rts socket bytes, to match the peer's CLS */
+	int havecls;
+	int strpending;
+	char out6[10];		/* pending answer to the peer's send-socket str */
+	int link;
+	int proplink;		/* link proposed in the RFC (and the zero-str ALL) */
+};
+struct sess sess[NSESS];
+int dancer = -1;		/* session whose RFC dance is in progress */
+
+char out2[8]; char out3[16]; char out4[16];
 
 #define V if (verbose) printf
 
@@ -51,12 +71,13 @@ int n;
 	i = 17 + n;
 	if (i & 1)
 		i++;
-	return sendto(s, out, i, 0, &from, sizeof(from));
+	return sendto(s, out, i, 0, &to, sizeof(to));
 }
 
-senddata(t, n)
+senddata(t, n, link)
 char *t;
 int n;
+int link;
 {
 	char out[600];
 	int i;
@@ -64,7 +85,7 @@ int n;
 		out[i] = 0;
 	((struct imp_leader *)out)->il_format = IMP_NFF;
 	((struct imp_leader *)out)->il_mtype = IMPTYPE_DATA;
-	((struct imp_leader *)out)->il_link = curlink;
+	((struct imp_leader *)out)->il_link = link;
 	out[12] = 0;
 	out[13] = 8;
 	out[14] = (n >> 8) & 0377;
@@ -75,15 +96,15 @@ int n;
 	i = 17 + n;
 	if (i & 1)
 		i++;
-	return sendto(s, out, i, 0, &from, sizeof(from));
+	return sendto(s, out, i, 0, &to, sizeof(to));
 }
 
-handle(b, n)
+wire(b, n)
 char *b;
 int n;
 {
 	struct imp_leader *ip;
-	int p, cnt, op, q;  char out3[16]; char out4[16];
+	int p, cnt, op, q, i, d;
 
 	ip = (struct imp_leader *)b;
 	if (ip->il_mtype != 0)
@@ -91,8 +112,11 @@ int n;
 	if (ip->il_link != 0) {
 		cnt = ((b[14]&0377) << 8) | (b[15]&0377);
 		V("ncpd: data link=%d n=%d\n", ip->il_link, cnt);
-		if (curc >= 0)
-			write(curc, b+17, cnt);
+		for (i = 0; i < NSESS; i++)
+			if (sess[i].state == S_ACT && sess[i].link == ip->il_link) {
+				write(sess[i].fd, b+17, cnt);
+				break;
+			}
 		out4[0] = 4;
 		out4[1] = ip->il_link;
 		out4[2] = 0;
@@ -129,22 +153,28 @@ int n;
 		}
 		if (op == 2 && (b[p+7] | b[p+8]) != 0) {
 			/* their send-socket str: the link number comes in their rts
-			   (same message stream, next command) - defer the answer */
-			out6[0] = 1;
-			out6[1] = b[p+5];
-			out6[2] = b[p+6];
-			out6[3] = b[p+7];
-			out6[4] = b[p+8];
-			out6[5] = b[p+1];
-			out6[6] = b[p+2];
-			out6[7] = b[p+3];
-			out6[8] = b[p+4];
-			strpending = 1;
-			V("ncpd: str pending\n");
+			   (next command in the stream) - defer the answer */
+			if (dancer >= 0) {
+				d = dancer;
+				sess[d].out6[0] = 1;
+				sess[d].out6[1] = b[p+5];
+				sess[d].out6[2] = b[p+6];
+				sess[d].out6[3] = b[p+7];
+				sess[d].out6[4] = b[p+8];
+				sess[d].out6[5] = b[p+1];
+				sess[d].out6[6] = b[p+2];
+				sess[d].out6[7] = b[p+3];
+				sess[d].out6[8] = b[p+4];
+				sess[d].strpending = 1;
+				V("ncpd: str pending\n");
+			}
 		}
 		if (op == 2 && (b[p+7] | b[p+8]) == 0) {
+			/* the zero-fskt str (the listener's): answer with an ALL carrying
+			   the link proposed for this dance (was hardcoded 2: collided
+			   with a running session's link and drew hhe_snc) */
 			out4[0] = 4;
-			out4[1] = 2;
+			out4[1] = (dancer >= 0) ? sess[dancer].proplink : 2;
 			out4[2] = 0;
 			out4[3] = 1;
 			out4[4] = 0;
@@ -152,14 +182,15 @@ int n;
 			out4[6] = 0;
 			out4[7] = 040;
 			sendhh(out4, 8);
-			V("ncpd: str->all\n");
+			V("ncpd: str-zero -> all link=%d\n", out4[1]);
 		}
-		if (op == 1 && (b[p+8] == 1 || b[p+8] == 3) && b[p+9] >= 2 && b[p+9] <= 71) {
-			curlink = b[p+9];
-			if (strpending) {
-				out6[9] = b[p+9];
-				sendhh(out6, 10);
-				strpending = 0;
+		if (op == 1 && dancer >= 0 && (b[p+8] == 1 || b[p+8] == 3) &&
+		    b[p+9] >= 2 && b[p+9] <= 71) {
+			d = dancer;
+			if (sess[d].strpending) {
+				sess[d].out6[9] = b[p+9];
+				sendhh(sess[d].out6, 10);
+				sess[d].strpending = 0;
 				V("ncpd: str->rts link=%d\n", b[p+9]);
 			}
 			out3[0] = 2;
@@ -174,10 +205,17 @@ int n;
 			out3[9] = 040;
 			sendhh(out3, 10);
 			V("ncpd: rts->str\n");
-			cls[0] = 3;
-			cls[1] = b[p+5]; cls[2] = b[p+6]; cls[3] = b[p+7]; cls[4] = b[p+8];
-			cls[5] = b[p+1]; cls[6] = b[p+2]; cls[7] = b[p+3]; cls[8] = b[p+4];
-			havecls = 1;
+			sess[d].cls[0] = 3;
+			sess[d].cls[1] = b[p+5]; sess[d].cls[2] = b[p+6];
+			sess[d].cls[3] = b[p+7]; sess[d].cls[4] = b[p+8];
+			sess[d].cls[5] = b[p+1]; sess[d].cls[6] = b[p+2];
+			sess[d].cls[7] = b[p+3]; sess[d].cls[8] = b[p+4];
+			sess[d].havecls = 1;
+			for (q = 0; q < 8; q++)
+				sess[d].rtsf[q] = b[p + 1 + q];
+			sess[d].link = b[p+9];
+			sess[d].state = S_ACT;
+			dancer = -1;
 			out4[0] = 4;
 			out4[1] = b[p+9];
 			out4[2] = 0;
@@ -189,79 +227,64 @@ int n;
 			sendhh(out4, 8);
 			V("ncpd: all-1-32\n");
 		}
+		if (op == 3) {
+			/* CLS from the peer: find the session by its socket bytes */
+			for (i = 0; i < NSESS; i++) {
+				if (sess[i].state != S_ACT)
+					continue;
+				for (q = 0; q < 8; q++)
+					if (sess[i].rtsf[q] != b[p + 1 + q])
+						break;
+				if (q == 8) {
+					V("ncpd: peer cls -> session %d closed\n", i);
+					close(sess[i].fd);
+					sess[i].state = S_FREE;
+					sess[i].fd = -1;
+					break;
+				}
+			}
+		}
+		if (op == 11) {
+			V("ncpd: peer err %o %o %o\n", b[p+1]&0377, b[p+2]&0377, b[p+3]&0377);
+		}
 		p += hhsz[op];
 	}
 }
 
-session(c)
-int c;
+picklink()
 {
-	char line[120];
-	char *host;
-	int k, n, i, lsock, maxfd;
-	fd_set rfds;
+	int l, i, used;
 
-	curc = c;
-	strpending = 0;
-	havecls = 0;
-	curlink = 2;
-	k = read(c, line, 110);
-	if (k <= 0)
-		return;
-	line[k] = 0;
-	lsock = atoi(line);
-	i = 0;
-	while (line[i] && line[i] != ' ')
-		i++;
-	if (line[i] != ' ')
-		return;
-	host = &line[i+1];
-	k = 0;
-	while (host[k]) {
-		if (host[k] < ' ' || host[k] == '\n') {
-			host[k] = 0;
-			break;
-		}
-		k++;
+	for (l = 2; l < 72; l++) {
+		used = 0;
+		for (i = 0; i < NSESS; i++)
+			if (sess[i].state == S_ACT && sess[i].link == l)
+				used = 1;
+		if (!used)
+			return l;
 	}
-	V("ncpd: session lskt=%d host=%s\n", lsock, host);
+	return 2;
+}
+
+start_dance(i)
+int i;
+{
+	dancer = i;
+	sess[i].proplink = picklink();
 	to.sin_family = AF_IMPLINK;
-	to.sin_addr.s_addr = inet_addr(host);
-	from.sin_family = to.sin_family;
-	from.sin_addr.s_addr = to.sin_addr.s_addr;
-	for (i = 0; i < 16; i++)
-		out5[i] = 0;
-	out5[0] = 1;
-	out5[8] = lsock & 0377;
-	out5[9] = 2;
-	sendhh(out5, 10);
-	for (;;) {
-		FD_ZERO(&rfds);
-		FD_SET(s, &rfds);
-		FD_SET(c, &rfds);
-		maxfd = s > c ? s : c;
-		if (select(maxfd + 1, &rfds, 0, 0, 0) < 0) {
-			perror("select");
-			return;
-		}
-		if (FD_ISSET(c, &rfds)) {
-			k = read(c, cbuf, 600);
-			if (k <= 0) {
-				if (havecls) {
-					sendhh(cls, 9);
-					V("ncpd: session end -> cls\n");
-				}
-				return;
-			}
-			senddata(cbuf, k);
-		}
-		if (FD_ISSET(s, &rfds)) {
-			fromlen = sizeof(from);
-			n = recvfrom(s, buf, 600, 0, &from, &fromlen);
-			if (n > 0)
-				handle(buf, n);
-		}
-	}
+	to.sin_addr.s_addr = inet_addr(sess[i].host);
+	V("ncpd: session %d: rfc lskt=%d host=%s\n", i, sess[i].lsock, sess[i].host);
+	out4[0] = 1;
+	out4[1] = 0;
+	out4[2] = 0;
+	out4[3] = 0;
+	out4[4] = 0;
+	out4[5] = 0;
+	out4[6] = 0;
+	out4[7] = 0;
+	out4[8] = sess[i].lsock & 0377;
+	out4[9] = sess[i].proplink;
+	sendhh(out4, 10);
 }
 
 main(argc, argv)
@@ -269,15 +292,24 @@ int argc;
 char **argv;
 {
 	struct sockaddr_un sa;
-	int u, c, len;
+	int u, c, len, i, n, k, maxfd;
+	char line[120];
+	char *hp;
+	fd_set rfds;
 
 	if (argc > 1 && argv[1][0] == '-' && argv[1][1] == 'v')
 		verbose = 1;
+	for (i = 0; i < NSESS; i++) {
+		sess[i].state = S_FREE;
+		sess[i].fd = -1;
+	}
 	s = socket(AF_IMPLINK, SOCK_RAW, 0);
 	if (s < 0) {
 		perror("implink socket");
 		exit(1);
 	}
+	to.sin_family = AF_IMPLINK;
+	to.sin_addr.s_addr = inet_addr("10.0.0.40");
 	u = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (u < 0) {
 		perror("unix socket");
@@ -296,14 +328,97 @@ char **argv;
 	}
 	V("ncpd: listening on /tmp/ncpsock\n");
 	for (;;) {
-		len = sizeof(sa);
-		c = accept(u, &sa, &len);
-		if (c < 0) {
-			perror("accept");
-			continue;
+		FD_ZERO(&rfds);
+		FD_SET(s, &rfds);
+		FD_SET(u, &rfds);
+		maxfd = s > u ? s : u;
+		for (i = 0; i < NSESS; i++) {
+			if (sess[i].state == S_NEW || sess[i].state == S_ACT) {
+				FD_SET(sess[i].fd, &rfds);
+				if (sess[i].fd > maxfd)
+					maxfd = sess[i].fd;
+			}
 		}
-		session(c);
-		close(c);
-		curc = -1;
+		n = select(maxfd + 1, &rfds, 0, 0, 0);
+		if (n < 0) {
+			perror("select");
+			exit(1);
+		}
+		if (FD_ISSET(s, &rfds)) {
+			fromlen = sizeof(from);
+			k = recvfrom(s, buf, 600, 0, &from, &fromlen);
+			if (k > 0)
+				wire(buf, k);
+		}
+		if (FD_ISSET(u, &rfds)) {
+			len = sizeof(sa);
+			c = accept(u, &sa, &len);
+			if (c >= 0) {
+				for (i = 0; i < NSESS; i++)
+					if (sess[i].state == S_FREE)
+						break;
+				if (i == NSESS) {
+					close(c);
+				} else {
+					sess[i].fd = c;
+					sess[i].state = S_NEW;
+					sess[i].strpending = 0;
+					sess[i].havecls = 0;
+					sess[i].link = 0;
+				}
+			}
+		}
+		for (i = 0; i < NSESS; i++) {
+			if (sess[i].state == S_NEW && FD_ISSET(sess[i].fd, &rfds)) {
+				k = read(sess[i].fd, line, 110);
+				if (k <= 0) {
+					close(sess[i].fd);
+					sess[i].state = S_FREE;
+					sess[i].fd = -1;
+					continue;
+				}
+				line[k] = 0;
+				sess[i].lsock = atoi(line);
+				hp = line;
+				while (*hp && *hp != ' ')
+					hp++;
+				if (*hp != ' ') {
+					close(sess[i].fd);
+					sess[i].state = S_FREE;
+					sess[i].fd = -1;
+					continue;
+				}
+				hp++;
+				k = 0;
+				while (hp[k] && hp[k] != '\n' && k < 19) {
+					sess[i].host[k] = hp[k];
+					k++;
+				}
+				sess[i].host[k] = 0;
+				sess[i].state = S_PEND;
+				V("ncpd: session %d: lskt=%d host=%s\n", i, sess[i].lsock, sess[i].host);
+			}
+			if (sess[i].state == S_ACT && FD_ISSET(sess[i].fd, &rfds)) {
+				k = read(sess[i].fd, cbuf, 600);
+				if (k <= 0) {
+					if (sess[i].havecls) {
+						sendhh(sess[i].cls, 9);
+						V("ncpd: session %d end -> cls\n", i);
+					}
+					close(sess[i].fd);
+					sess[i].state = S_FREE;
+					sess[i].fd = -1;
+					continue;
+				}
+				senddata(cbuf, k, sess[i].link);
+			}
+		}
+		if (dancer < 0) {
+			for (i = 0; i < NSESS; i++)
+				if (sess[i].state == S_PEND) {
+					start_dance(i);
+					break;
+				}
+		}
 	}
 }
