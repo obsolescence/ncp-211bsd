@@ -1392,7 +1392,7 @@ allocated.</p>
 <ul>
 <li>defer the answer to the peer's send-socket str until its rts arrives
     (<code>strpending</code>; the rts's last byte is the link) and send the
-    str-answer BEFORE the rts-answer: <code>curl 　link = b[p+9]</code>;
+    str-answer BEFORE the rts-answer: <code>curlink = b[p+9]</code>;
     <code>out6[9] = b[p+9]</code>;</li>
 <li><code>senddata()</code> uses <code>curlink</code>, and the post-data ALL
     uses <code>ip->il_link</code>;</li>
