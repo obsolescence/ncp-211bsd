@@ -1858,5 +1858,28 @@ successive tn logins through one teld (the second one `echo SECOND`, then ^D).</
 FTP get/put re-verified after the V6 reboot: get /etc/passwd → 130 bytes,
 put /tmp/up3 up3 → 21 bytes; bye → 231.</p>
 
+
+<h2>71. Cold-start rehearsal: everything works after a full reboot <span class="date">30 Dec 2026</span></h2>
+
+<p>Stopped all four nodes (imp1 imp2 v6 bsd) and brought the bed up from
+scratch: tb.py up imp1 imp2 v6 → v6boot → tb.py up bsd → console login
+(root) → <code>cd /usr/src; ./netstart</code> (ifconfig imp0 10.0.0.41 +
+ifconfig imp0 up + ncpd2 + teld) → ping said "Network is down" →
+<code>tb.py down imp2; up imp2</code> (the IMP restart makes it send its
+NOOPs; console prints "imp0: interface reset").  Then everything works
+without further tinkering:</p>
+
+<pre>
+./ncpc 1        → login: root → V6 shell ("You have mail.") → ls ok → ^C
+V6: tn 41 1     → Open → login: root → Password → 2.11BSD shell → ls → ^D
+</pre>
+
+<p>Note: ping 10.0.0.40 never gets a reply on this V6 (no ICMP there) —
+that is normal; the NCP tests are the real check.  The Makefile works
+(<code>make</code> builds ncpd2 ncpc ftp sndmsg teld; touch teld.c; make
+→ cc -o teld teld.c).  Cold-start sequence is therefore: down all, up
+imp1 imp2 v6, v6boot, up bsd, console root, /usr/src/netstart, restart
+imp2, use.</p>
+
 </body>
 </html>
