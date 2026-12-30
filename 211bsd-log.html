@@ -678,5 +678,18 @@ hr_proc table. Next: an hhrts/hhstr (RFC) — the daemon checks socket polarity 
 bit of the socket number must differ between the two sockets and match the opcode),
 link 2–71 for rts / byte size multiple of 8 for str, then get_skt().</p>
 
+
+<h2>25. A valid RFC gets an answer: hhrts is met by an hhstr from the V6 daemon <span class="date">30 Dec 2026</span></h2>
+
+<p>First a deliberately bad RFC — hhrts with link 1 (links must be 2–71), and before that
+one with equal socket polarities — both produced hherr, error code 3 = hhe_bpar
+(“bad parameters”), echoing the 10-byte command.</p>
+
+<p>A well-formed hhrts (op 1; foreign socket 0,0,0,0; local socket 0,0,0,1; link 2)
+got an answer in 28 bytes: leader, pad1=0, bsize=8, bcnt=10, pad2=0, then an
+<b>hhstr</b> (op 2): foreign socket 0,0,0,1, local socket 0,0,0,0, byte size 32 —
+the daemon answers our receiver-to-sender RFC with a sender-to-receiver RFC whose
+sockets are swapped and byte size 32. NCP connection setup is now really under way.</p>
+
 </body>
 </html>
