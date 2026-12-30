@@ -533,5 +533,23 @@ IMP restart) is passed to the raw layer. The same function is called from impinp
 &amp;sc-&gt;imp_if and works; from impintr it gets the ifnet pointer unwrapped from the
 mbuf (IF_DEQUEUEIF), which is the next thing to inspect.</p>
 
+
+<h2>18. impintr runs clean: control messages to the raw layer; RFNM stays in the driver <span class="date">30 Dec 2026</span></h2>
+
+<p>Instrumented impintr with the ifnet pointer and if_addrlist: “impintr enter
+ifp=BE4 al=1622” for every queued message, then “impintr mt=4 lk=0” ×3 and
+mt=10 (the IMP's NOOPs and interface reset) — state goes 3, no trap (the earlier
+crash in imp_leader_to_addr did not recur after the rebuild).</p>
+
+<p>Sent the test message again (sendto=21) → the IMP's RFNM comes back as in mt=5,
+but the driver's IMPTYPE_RFNM case ends in <code>goto drop</code>: RFNMs are consumed
+by the driver (hostdeque / next message), they never go to raw_input. That's the
+4.2BSD design, not a bug.</p>
+
+<p>Right after the first send two DATA messages (mtype 0, link 0) were queued to
+impintr and passed to raw_input (protocol 0) — unexplained, probably the V6 NCP on
+IMP 40 answering something. They have not repeated with later sends. Switching the
+test socket to protocol 0 (wildcard) did not make them reappear; recv still waits.</p>
+
 </body>
 </html>
