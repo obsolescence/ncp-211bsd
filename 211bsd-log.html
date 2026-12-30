@@ -551,5 +551,22 @@ impintr and passed to raw_input (protocol 0) — unexplained, probably the V6 NC
 IMP 40 answering something. They have not repeated with later sends. Switching the
 test socket to protocol 0 (wildcard) did not make them reappear; recv still waits.</p>
 
+
+<h2>19. A flood after the test send: the IMP's background reports <span class="date">30 Dec 2026</span></h2>
+
+<p>After the next test sends the consoles went wild: the 2.11BSD console showed a
+continuous stream of “impintr enter … mt=0 lk=0” (i.e. DATA messages with link 0
+being passed to raw_input), and the V6 console filled with 2169 “IMP:HH Ldr format”
+lines. Counting IMP 40's log showed 138 “HI1 MSG: message sent” events in the recent
+window: IMP 40 was pumping its background reports (the host-slot-3 / FOR_IMP pair
+from §5) at a high rate, so its host (V6) choked on them; IMP 41's host (us) got the
+same kind of DATA/link-0 messages through impintr. Restarting imp1 (IMP 40) stopped
+both floods (both console logs stopped growing). Trigger unknown — most likely a
+side effect of our test message to host 0.</p>
+
+<p>Lesson for the NCP daemon: these fake-host background report messages arrive at
+the raw socket like any other DATA message with link 0 — the NCP process must
+recognise and ignore them by their leader (host slot 3 / FOR_IMP).</p>
+
 </body>
 </html>
