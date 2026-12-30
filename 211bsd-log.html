@@ -1538,9 +1538,12 @@ boot (smalldaemon x) the dance sometimes ends with the V6 closing the file
 ("user close") before Open; without debug it opens fine.</p>
 
 <p>Also seen during the dance: an unexplained 1-byte data message from the
-V6 right after the data connection opened (echoed back like any data).
-Next: print the actual bytes in the daemon's data log and check on the V6
-side who reads the socket — nrdwr/netread or the daemon (ksb_ddat?).</p>
+V6 right after the data connection opened. With a byte dump in the data
+log it is the first character of a split message: typing “hallo1” gives
+data link=3 n=1 [150 oct = 'h'] then link=3 n=7 ['a','l','l','o','1',
+CR,LF] — the V6 splits output at will; both halves are echoed back.
+Next: check on the V6 side who reads the socket — nrdwr/netread or the
+daemon (ksb_ddat?) — to see why the echo never reaches tn's stdout.</p>
 
 </body>
 </html>

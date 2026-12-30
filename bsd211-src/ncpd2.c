@@ -120,6 +120,11 @@ int n;
 	if (ip->il_link != 0) {
 		cnt = ((b[14]&0377) << 8) | (b[15]&0377);
 		V("ncpd: data link=%d n=%d\n", ip->il_link, cnt);
+		if (verbose && cnt > 0 && cnt < 40) {
+			for (q = 0; q < cnt; q++)
+				printf(" %o", b[17+q]&0377);
+			printf("\n");
+		}
 		for (i = 0; i < NSESS; i++)
 			if (sess[i].state == S_ACT && sess[i].link == ip->il_link) {
 				write(sess[i].fd, b+17, cnt);
