@@ -1034,5 +1034,23 @@ so init should fork a getty on /dev/ttyA; /dev/ptyA 6,0 and /dev/ttyA 7,0 exist.
 A shell test (echo hihi > /dev/ttyA) and a cat /dev/ttyA test showed nothing
 visible; next: is telxmt alive and did getty ever write to the pty.</p>
 
+
+<h2>43. Routine check of the arpanet-zoo (we borrow its h316) and a look at the V6 pty driver <span class="date">30 Dec 2026</span></h2>
+
+<p>Checked before continuing: the arpanet-zoo at ~/Documents/x5/arpanet2/arpanet-zoo is
+git-clean (HEAD 72d87a2, 29 Dec 19:33) and the h316 binary we use is unchanged
+(Dec 28 11:14). It runs in its own tmux socket (run/tmux.sock) on UDP 11xxx/20xxx/21xxx
+— no overlap with our 32040–32241 (all six of ours bound). Profile is “single”, several
+zoo nodes are down (IMP 2/34/16/11, SU-AI, UTAH-20, …) and another session is active
+(MIT-AI mail around 04:35). Nothing of ours touched; our testbed still up.</p>
+
+<p>pty reading: V6 pty.c — ptsopen blocks until ptcopen sets CARR_ON; ptcopen needs the
+slave open (else ENXIO) and is exclusive (BUSY); ptcread sleeps on t_outq while
+ISOPEN|CARR_ON; ptysgtty with speed 0 clears CARR_ON, sends SIGHUP, ptsstart().
+Shell tests: echo hihi &gt; /dev/ttyA ran but nothing reached us; echo zzz &gt; /dev/ptyA
+→ “cannot create” (ptcopen EBUSY → ENXIO); cat /dev/ttyA saw no hello; ps → No mem.
+Suspect: getty's stty with zero speed drops carrier → telxmt's read returns 0 → it
+exits after retries → silence. Next: getty/stty interplay or a direct pty probe.</p>
+
 </body>
 </html>
