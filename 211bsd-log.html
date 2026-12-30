@@ -1332,5 +1332,33 @@ the <code>\r</code>/<code>\n</code>/IAC branches. Next session: step the loop
 by hand on the 10 bytes, or drop a 2-3 byte marker probe inside getline
 (e.g. after the read, and at the while-exit) to bisect.</p>
 
+
+<h2>55. FOUND IT: ntel was terminating lines with a form feed (decimal 12) instead of a newline — FTP works <span class="date">30 Dec 2026</span></h2>
+
+<p>Probes inside <code>getline()</code> (a <code>&lt;G&gt;</code> at entry, <code>&lt;R&gt;</code>
+after the read, then each character echoed through netreply) showed the line
+arriving as <code>U S E R ' ' f t p \r \x0c</code> — the tenth byte is
+<b>0x0C (form feed)</b>, not <code>\n</code>. getline's loop condition
+<code>while( c != '\n' ... )</code> is therefore never false: the loop
+decrements netcount to 0 and calls <code>read()</code> again, blocking for
+ever. Everything in the NCP layer was fine all along.</p>
+
+<p>The bug is ours, in ntel.c: the stdin reader appends CR LF as
+<code>line[k] = 015; line[k+1] = 12;</code> — 015 is octal but 12 was meant
+as octal 012 and landed as decimal 12 = form feed. In the telnet session this
+went unnoticed because the V6 tty accepts ^L as a line end anyway (that
+mysterious ^L in the §48 transcript); srvrftp's getline really looks for
+'\n'. Fix: <code>sed 238s/12/10/ ntel.c</code>, recompile.</p>
+
+<p>After the fix, a fresh v6boot and <code>./ntel -v -s 3</code>:</p>
+<pre>
+USER ftp            → 330 Enter PASS Command
+PASS secret         → 431 I don't know you, try again
+STAT                → 100 No transfer in progress
+</pre>
+<p>The V6 FTP server now answers the whole dialogue. (The per-character
+probes are still in the V6's srvrftp build at this point; they cost one
+data message per character — to be removed next.)</p>
+
 </body>
 </html>

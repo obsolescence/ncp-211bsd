@@ -235,7 +235,7 @@ char **argv;
                         if (k > 0 && line[k-1] == 13)
                                 k--;
                         line[k] = 015;
-                        line[k+1] = 12;
+                        line[k+1] = 10;         /* decimal 10 = '\n' (12 was form feed!) */
                         k += 2;
                         senddata(line, k);
                 }
