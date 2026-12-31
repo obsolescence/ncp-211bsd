@@ -633,7 +633,16 @@ int i;
 	out4[7] = 0;
 	out4[8] = sess[i].lsock & 0377;
 	out4[9] = sess[i].proplink;
-	sendhh(out4, 10);
+	if (sendhh(out4, 10) < 0) {
+		/* interface down (ENETDOWN/EHOSTUNREACH): don't hold the
+		   single dancer slot for 45 s - free the session at once */
+		V("ncpd: dance aborted (send failed)\n");
+		close(sess[i].fd);
+		sess[i].state = S_FREE;
+		sess[i].fd = -1;
+		dancer = -1;
+		dance_age = 0;
+	}
 }
 
 main(argc, argv)

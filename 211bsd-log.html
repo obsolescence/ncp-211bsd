@@ -2023,5 +2023,38 @@ booted while the bsd was off it may keep its host-dead note — re-v6boot
 after the bsd is on the net.  If the ncpd2 started by netstart looks
 stuck (no ping, ncpc silent), restart ncpd2 by hand with -v to see.</p>
 
+
+<h2>77. The cold-start recipe, and a 45-second stall fixed (dance abort on send failure) <span class="date">31 Dec 2026</span></h2>
+
+<p>Two more cold-start observations from the rehearsal loop:</p>
+<ul>
+<li>ncpd2 has a single <code>dancer</code> slot for an outbound RFC dance.
+  If a client starts a dance while the interface is still in INIT ("Network
+  is down"), its sendto fails silently and the slot stays busy for the 45 s
+  dance timeout — every later client just sits in S_PEND.  Fix: start_dance
+  checks sendhh()'s return; on failure it closes the session, sets S_FREE
+  and clears dancer at once ("ncpd: dance aborted (send failed)").</li>
+<li>the IMP startup sequence (the type-10 "imp0: interface reset" that turns
+  the state to UP) arrives 10-20 s after <code>tb.py up imp2</code>, not
+  instantly.  Wait for the "imp0: interface reset" line (or ping answering)
+  before trying ncpc.</li>
+<li>after the bsd's net is up (interface reset seen), do one more V6 reboot
+  (down/up/v6boot) — a V6 booted while the bsd was off, or an imp2 restart
+  after its boot, leaves the V6 daemon reset-looping (#ncw op=5).  With the
+  V6 freshly booted on a live net the next ncpc 1 gives login: at once.</li>
+</ul>
+
+<pre>
+working cold-start order:
+  tb.py down imp1 imp2 v6 bsd
+  tb.py up imp1 imp2 v6 ; tb.py v6boot
+  tb.py up bsd            → login root → cd /usr/src ; ./netstart
+  tb.py down imp2 ; tb.py up imp2     → wait for "imp0: interface reset"
+  tb.py down v6 ; tb.py up v6 ; tb.py v6boot
+  → ./ncpc 1 → login: ; V6 tn 41 1 → 2.11BSD login ; userftp ftp BSD211 …
+</pre>
+
+<p>Verified after the abort patch: ncpc 1 → login: → root → echo COLD4-OK.</p>
+
 </body>
 </html>
