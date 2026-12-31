@@ -2056,5 +2056,34 @@ working cold-start order:
 
 <p>Verified after the abort patch: ncpc 1 → login: → root → echo COLD4-OK.</p>
 
+
+<h2>78. The suite, complete: acceptance checklist (all verified after the cold start) <span class="date">31 Dec 2026</span></h2>
+
+<p>Everything a V6 user does over NCP, now from/to the 2.11BSD (after the
+cold-start recipe of §77; bsd imp0 10.0.0.41, V6 host 41 = 10.0.0.40):</p>
+
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>direction</th><th>2.11BSD program</th><th>what was run</th><th>result</th></tr>
+<tr><td>telnet out</td><td><code>ncpc 1</code></td><td>login: root → V6 shell → echo COLD4-OK</td><td>ok</td></tr>
+<tr><td>telnet in</td><td><code>teld</code> (lskt 1)</td><td>V6 <code>tn 41 1</code> → login: root → shell → echo TELD2-OK → ^D</td><td>ok</td></tr>
+<tr><td>ftp out</td><td><code>ftp</code></td><td>300 → Username: ftp → 330 → Password: secret → 230 → ls → 252 List completed (1039 bytes) → bye</td><td>ok</td></tr>
+<tr><td>ftp in: get</td><td><code>ftpd</code> (lskt 3) RETR</td><td>V6 userftp <code>get coldfile2 hello</code> → 255 SOCK 1029 / 250 / 252, coldfile2 = 18 bytes "hello-from-211bsd"</td><td>ok</td></tr>
+<tr><td>ftp in: put</td><td><code>ftpd</code> STOR</td><td>V6 userftp <code>put coldfile2 upfile3</code> → /usr/src/upfile3 = 18 bytes (ASCII CR stripped)</td><td>ok</td></tr>
+<tr><td>mail out</td><td><code>sndmsg</code></td><td>echo ... | ./sndmsg root → 300 / 350 / 256 Mail Delivered (V6 srvrftp → V6 /bin/sndmsg)</td><td>ok</td></tr>
+<tr><td>mail in</td><td><code>ftpd</code> MAIL</td><td>V6 mailer daemon (/usr/net/etc/mailer) → mail root → 350 → text → . → 256 → /usr/spool/mail/root</td><td>ok</td></tr>
+</table>
+
+<p>Cold-start order (the one that works, §77): down all → up imp1 imp2 v6 →
+v6boot → up bsd → login root → cd /usr/src; ./netstart → down/up imp2, wait
+for "imp0: interface reset" → down/up v6 + v6boot → ncpc 1.  netstart starts
+ncpd2, teld and ftpd.  Files: bsd211-src/{ncpd2,ncpc,ftp,sndmsg,teld,ftpd}.c
++ Makefile + netstart + NCP-SUITE; host side ~/Documents/x5/pidp11/ncp-211bsd
+(pushed); disk images testbed/images/*.dsk.bak-checkpoint1..21.</p>
+
+<p>Small known cosmetics: a post-transfer hherr (code 4 4 13) after a get
+(transfer of file intact); ping/ICMP never answers (the V6 netnix does
+not service it; NCP works); the V6 needs a reboot after some hours/sessions
+(memory — "No mem").</p>
+
 </body>
 </html>
