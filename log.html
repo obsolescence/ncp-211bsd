@@ -33,7 +33,7 @@
 PDP-11, so a 2.11BSD host can sit on the ARPANET next to the V6 hosts.
 Companion of <a href="https://github.com/obsolescence/ncp-unix-v6">ncp-unix-v6</a>;
 the feasibility study is <code>development/EXPLORATION.md</code>.
-Code and notes: <a href="https://github.com/obsolescence/ncp-211bsd">github.com/obsolescence/ncp-211bsd</a> (private).
+Code and notes: <a href="https://github.com/obsolescence/ncp-211bsd">github.com/obsolescence/ncp-211bsd</a> (public since 31 Dec 2026).
 Work directory: <code>~/Documents/x5/pidp11/ncp-211bsd/</code>.</p>
 
 <p class="status"><strong>Current state (31 Dec 2026):</strong> the suite is complete —
@@ -2145,6 +2145,154 @@ release/README.md          the disks and how to run them
 
 <p>Old paths in the sections above ("bsd211-src/", "testbed/",
 "docs/FEASIBILITY.md", "211bsd-log.html") refer to these moved paths.</p>
+
+<h2>82. Newcomer notes: five questions (and the answers) <span class="date">31 Dec 2026</span></h2>
+
+<p class="note">The questions a newcomer asks first — written down for the
+next reader.  (Measurements taken on the booted 2.11BSD, 31 Dec 2026.)</p>
+
+<h3>1) Why “ncpc” and not “telnet”</h3>
+
+<p>ncpc is the client half of the daemon, and the daemon is protocol-generic:
+<code>ncpc lskt [host]</code> asks ncpd2 for a connection to ARPANET socket
+number <code>lskt</code> on <code>host</code> (default 10.0.0.40), and then
+shuttles bytes.  Socket 1 is where the V6's svrtel listens — so
+<code>ncpc 1</code> is what you call telnet; socket 3 is srvrftp —
+<code>ncpc 3</code> was the tool used to talk FTP by hand.  The name is
+“NCP connect”.</p>
+
+<p>“telnet” would be a lie in a second sense: the ARPANET “Network Unix”
+world has no TELNET protocol at all — no IAC negotiation.  The V6 svrtel is
+just a login on a socket.  The telnet-ish part is in the terminal handling
+(console echo off while running, CRLF appended to lines sent, Ctrl-C closes
+the session and restores the tty) — inherited from <code>ntel.c</code>, the
+earlier standalone “NCP telnet” client that did its own handshake directly
+on the AF_IMPLINK socket.  When the handshake moved into ncpd2, the client
+that talks to the daemon got a neutral name.  ntel is still in the source
+tree, superseded.</p>
+
+<h3>2) A hosts file — good idea?</h3>
+
+<p>Yes, and the assumption is right: there is no name service anywhere.  The
+host is an internet-address string (“10.0.0.40”): a command-line argument or
+a compiled-in default literal in each program (<code>ncpc.c</code> line 30,
+<code>ftp.c</code> line 239, <code>sndmsg.c</code> line 73;
+<code>ncpd2.c</code> line 671 also has the literal for its default
+destination).  2.11BSD's driver derives the ARPANET host from it — class A:
+10.&lt;host-on-imp&gt;.0.&lt;imp&gt;, so 10.0.0.40 = IMP 40 host slot 0 =
+ARPANET host #40.</p>
+
+<p>The V6 side already has such a file: <code>/usr/net/hnames</code>
+(“V6 40”, “BSD211 41”).  On 2.11BSD the natural choice is the
+<code>/etc/hosts</code> it already has, plus gethostbyname() from libc — no
+new file format, no new parser: add lines like “10.0.0.40 v6” / “10.0.0.41
+bsd”, then in the three clients resolve the argument (fall back to treating
+it as a dotted quad), and make the default “v6” (the name) instead of the
+literal.  ~15-20 lines total.  Cheap, idiomatic, matches the V6; not urgent
+but worth doing.</p>
+
+<h3>3) Memory</h3>
+
+<p>The test 2.11BSD is an 11/70 with 4096K (<code>tb.py</code>: “set cpu
+11/70 4096K fpp”) — the big end for a PDP-11.  Boot prints phys mem
+3932160, avail mem 3554368 (~3.5 MB usable).</p>
+
+<pre>
+size, the binaries:
+    ncpd2   14416 text + 1810 data + 1940 bss = 18,166 bytes
+    teld     5442 +  520 + 1134 =  7,096
+    ftpd     8340 + 1644 + 3170 = 13,154
+    ncpc 5,414   ftp 10,908   sndmsg 6,566
+</pre>
+
+<p>While running (<code>ps axl</code>, SZ in KB): ncpd2 46, teld 29, ftpd 37
+— 112K together; for scale, sendmail 71, syslogd 58, cron 51, one login
+shell 19.  <code>vmstat</code> at idle: avm 116, fre 2427 — about 2.4 MB of
+the 3.5 MB still free, with the stock daemons plus 8 gettys up.  So the
+machine is comfortably large; the suite costs under 1% of its memory and the
+daemon is a single select() loop.  The machine that runs out of memory is
+the V6 (11/45, minuscule), not the 2.11BSD — the “No mem” pain was always
+over there.</p>
+
+<h3>4) How much of 2.11BSD changed?</h3>
+
+<p>Very little — two driver files, a few lines:</p>
+
+<ul>
+<li><code>sys/netimp/if_imp.c</code>, 3 spots: new filter at line 190
+<code>if (ip-&gt;il_mtype == 0 &amp;&amp; ip-&gt;il_host &gt;= 252) goto drop;</code>
+(drop the IMP's fake-host control messages); in <code>impnoops()</code>
+<code>m-&gt;m_len = sizeof(struct imp_leader)</code> (was struct
+control_leader) and <code>cp-&gt;dl_link = 0</code> (was i).</li>
+<li><code>sys/pdpif/if_acc.c</code>: one real upstream-bug fix at line 362 —
+<code>if_rubaget(..., sc-&gt;acc_if)</code> instead of
+<code>&amp;sc-&gt;acc_if</code> (it passed the address of a pointer where a
+<code>struct ifnet *</code> is expected, so every received message's source
+address was garbage — §33); plus leftovers of an experiment:
+<code>int accnordy = 0;</code> and three lines using it (a no-op at 0).</li>
+<li>A new kernel config <code>conf/NCP211</code> (stock PIDP11 with
+<code>NACC 1, NIMP 1</code>); in its Makefile <code>OPTS += -DIMP</code>;
+the PIDP11 overlay layout (3 lines: lp.o, init_main.o into OV5);
+<code>de.h NDE 0</code> and <code>ether.h NETHER 0</code> to squeeze netnix
+under 64K text.</li>
+</ul>
+
+<p>Everything else is stock 2.11BSD.  <code>/unix</code> 160,588 bytes,
+<code>/netnix</code> 78,933.</p>
+
+<p>So “could the package be distributed on its own?” — the userland yes,
+completely: six plain K&amp;R C files + Makefile + netstart (+ the rc.local
+line).  But the kernel prerequisite is real: the stock PIDP11 config has
+NACC 0 / NIMP 0 — without those and the 3 fixes above the device doesn't
+exist.  So a standalone “NCP package” = the userland sources + a small diff
+for if_imp.c/if_acc.c + the NCP211 config recipe (including the three
+gotchas: -DIMP, NDE/NETHER 0, the overlay lines).  Very doable; that would
+be the natural release artifact.</p>
+
+<h3>5) A complete, self-starting test bed via one make</h3>
+
+<p>What is actually needed today:</p>
+
+<ul>
+<li>simulators: pdp11-imp (open-simh commit 87eb7d5e + 2 patches) and h316
+(same tree + h316-zoo.patch).  The patches and the exact build recipe
+already exist — in ncp-unix-v6/release/simh (README, *.patch, pdp11_imp.c,
+MIT licence).</li>
+<li>IMP 3050 program: impcode.simh + impconfig.simh, 145 KB — already in
+this repo.</li>
+<li>v6.dsk (10 MB): ncp-unix-v6's release/v6-disks.zip (5.2 MB) transformed
+by make_v6_disk.py.</li>
+<li>bsd211.dsk: 1 GB, ~48 MB gzipped; too big for git (GitHub Releases can
+host it as an asset).</li>
+<li>tb.py already does gen/up/down/send, with env overrides TB_PDP11/TB_H316
+or development/work/testbed/bin/.</li>
+</ul>
+
+<p>Pros: one command gives a working ARPANET on any machine; the recipe
+already exists (tb.py + the §77 cold-start), so it is mostly wiring;
+reproducibility against bitrot; CI-testable; it is the “run your own
+Arpanet” story, which is what the v6 repo sells.</p>
+
+<p>Costs and traps: don't vendor all of open-simh (huge source tree; rather
+pin the commit, apply patches, build — the v6 repo already decided this);
+disk images are the real problem — the 1 GB 2.11BSD image has to be a
+release asset or rebuilt by script from a stock 2.11BSD disk; the current
+bsd211.dsk is a working image with all our history in /usr/src (passwords
+too), a release image should be cleaned and ideally reproducible;
+licensing/provenance (open-simh MIT, 2.11BSD BSD/Caldera, the BBN IMP
+program from the reconstruction project) needs a paragraph; and a repo that
+builds a whole emulated ARPANET becomes a small distribution — more to
+break, more to maintain.</p>
+
+<p>Verdict: good idea, but as a bootstrap layer — “make demo” = (a) build
+simh from the pinned commit with the patches (copy the three patches from
+ncp-unix-v6/release/simh into release/, or clone that repo), (b) fetch the
+two disk images (v6 from ncp-unix-v6's zip, bsd from a GitHub Release asset,
+sha256-checked), (c) call tb.py.  That's contained, honest about downloads,
+and doesn't drag 100 MB of simulator source into this repo.  A truly
+zero-network “make” (vendored simh + images in the repo) is possible but
+expensive in size, licensing care and maintenance — I would not start
+there.</p>
 
 </body>
 </html>
