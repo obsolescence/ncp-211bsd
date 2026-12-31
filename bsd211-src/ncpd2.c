@@ -113,7 +113,7 @@ char *b;
 int n;
 {
 	struct imp_leader *ip;
-	int p, cnt, op, q, i, d;
+	int p, cnt, op, q, i, d, wasd;
 
 	ip = (struct imp_leader *)b;
 	if (ip->il_mtype != 0)
@@ -161,6 +161,7 @@ int n;
 		op = b[p] & 0377;
 		if (op > 13)
 			return;
+		wasd = 0;
 		V("ncpd: op=%d\n", op);
 		if (verbose) {
 			for (q = 0; q < hhsz[op]; q++)
@@ -252,6 +253,7 @@ int n;
 			out4[7] = 040;
 			sendhh(out4, 8);
 			V("ncpd: all-1-32\n");
+			wasd = 1;	/* consumed: not an inbound rfc */
 		}
 		if (op == 3) {
 			/* CLS from the peer: find the session by its socket bytes */
@@ -279,7 +281,7 @@ int n;
 		   phase 1: RFC accepted, A sent -> its ALL -> our socket number
 		   phase 2: socket number sent -> its str (save out6), its rts
 		            -> hhrts + hhstr + ALL -> state S_ACT, data flows */
-		if (op == 1 && dancer < 0 &&
+		if (op == 1 && dancer < 0 && !wasd &&
 		    (b[p+8] == 1 || b[p+8] == 3) && b[p+9] >= 2 &&
 		    b[p+9] <= 71) {
 			/* a listener client ("S 1") gets the connection;

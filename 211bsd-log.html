@@ -1993,5 +1993,35 @@ while storing.  Verified: put testfile upfile2 → /usr/src/upfile2 is 18
 bytes "hello-from-211bsd\n" (no CR).  (RETR works either way: the V6's
 crlf_to_lf leaves bare LFs alone.)</p>
 
+
+<h2>76. Cold-start rehearsal and the lskt-3/RFC collision (fixed with a consumed flag) <span class="date">31 Dec 2026</span></h2>
+
+<p>Cold start rehearsal (all down; up imp1 imp2 v6; v6boot; up bsd; login;
+./netstart; restart imp2; then the suite).  Found a regression from the
+lskt-3 inbound accept: after an outbound ncpc telnet dance, the V6's rts
+(its socket field reads 3 — our side's "socket number" in that dance) is
+still in the same message buffer, and because the dance block had already
+set <code>dancer = -1</code>, the inbound-RFC acceptor at the bottom of
+<code>wire()</code> saw the <i>same</i> message as a fresh inbound request
+and handed it to the ftpd listener session (lsock 3).  That session became
+S_INB, and later a genuine inbound FTP RFC (into a free session) had its
+str/rts phases stolen by that stale S_INB slot ("inb str pending (session
+1)" after "inbound rfc -> session 2") — so our data-init str addressed the
+wrong socket and the V6 never answered.</p>
+
+<p>Fix: a <code>wasd</code> flag in wire(): the dance block sets
+<code>wasd = 1</code> when it consumes an rts; the inbound acceptor
+requires <code>!wasd</code>.  After the fix on the cold-started pair:
+ncpc 1 → login: → root → echo COLD2-OK ✓; the V6's userftp get →
+"First byte of data received", coldfile2 = 18 bytes "hello-from-211bsd"
+✓ (the post-transfer hherr "4 4 13" is cosmetic — the file is intact).</p>
+
+<p>Smaller cold-start notes: the imp0 interface comes up only after the
+IMP's startup sequence — after ./netstart the state is INIT ("Network is
+down"): restart imp2 and wait for "imp0: interface reset"; if the V6 was
+booted while the bsd was off it may keep its host-dead note — re-v6boot
+after the bsd is on the net.  If the ncpd2 started by netstart looks
+stuck (no ping, ncpc silent), restart ncpd2 by hand with -v to see.</p>
+
 </body>
 </html>
