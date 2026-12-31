@@ -50,16 +50,20 @@ takes one command (~20-30 minutes, the kernel compiles on the 2.11BSD):
     ncpd2.c   ncpc.c   ftp.c   sndmsg.c   teld.c   ftpd.c   Makefile
     netstart  NCP-SUITE.txt   (also /etc/rc.local → /usr/src/netstart at boot)
 
-Accounts: `root` (the 2.11BSD root password; on the console).
+Accounts: `root`, password `Secret99` (on the 2.11BSD console).
 `/etc/rc.local` runs `/usr/src/netstart` at boot: `ifconfig imp0 10.0.0.41`
 and starts `ncpd2`, `teld`, `ftpd`.
 
-    # after login (console)
-    cd /usr/src
-    ./ncpc 1          telnet to the V6 at 10.0.0.40 (login: root)
-    ./ftp             FTP to the V6
+The step-by-step walkthrough — tmux keys, telnet / FTP / mail examples in
+both directions, and how to exit the telnet client again — is the main
+README's **Test drive** section:
+[../README.md#test-drive](../README.md#test-drive).  In short, from the
+2.11BSD console (in `/usr/src`):
+
+    ./ncpc 1          telnet to the V6 at 10.0.0.40 (login: root) - Ctrl-C exits
+    ./ftp             FTP to the V6 (Username: ftp, Password: secret)
     echo hello | ./sndmsg root      mail to a V6 user
-    # on the V6: tn 41 1 → login: root → password     (teld → /bin/login)
+    # on the V6: tn 41 1 → login: root → Secret99     (teld → /bin/login)
     # on the V6: ftp BSD211 → log → get / put         (ftpd)
 
 ## The test bed
@@ -69,21 +73,17 @@ simulated H316 IMPs on this machine (UDP loopback), driven by `tb.py`:
 the four simulators run in tmux windows `imp1 imp2 v6 bsd` — Ctrl-b n cycles
 them, Ctrl-b d detaches, `tb.py console bsd` re-attaches.
 
-`make start` does the cold start (log §77/§79) for you: V6 up, 2.11BSD up
-and logged in as root, IMP 41 restarted once (its startup NOOPs bring the
-2.11BSD's imp0 up), V6 rebooted, `./ncpc 1` tried once, and one more V6
-reboot at the end — the V6's Old Telnet server takes one connection per
-boot, so the fresh one is left for your own `./ncpc 1`.  Then the console
-is handed to you.  By hand, the same steps:
+`make start` does the cold start for you (start.py): the four simulators come
+up, the 2.11BSD is logged in as root, IMP 41 is restarted once (its startup
+NOOPs bring the 2.11BSD's imp0 up), and the Unix V6 boots last.  Then the
+console is handed to you.  By hand, the same steps:
 
     cd ../development/work/testbed
-    python3 tb.py up imp1 imp2 v6
-    python3 tb.py v6boot
-    python3 tb.py up bsd
+    python3 tb.py up imp1 imp2 v6 bsd
     # on the 2.11BSD console: login: root
     python3 tb.py down imp2 && python3 tb.py up imp2
     #   wait for "imp0: interface reset" (~20 s) - imp_state UP
-    python3 tb.py down v6; python3 tb.py up v6; python3 tb.py v6boot
+    python3 tb.py v6boot
     # on the 2.11BSD: cd /usr/src; ./ncpc 1   → login:
 
 The simulators come from open-simh (pinned commit + the patches in `simh/`);

@@ -2042,7 +2042,9 @@ stuck (no ping, ncpc silent), restart ncpd2 by hand with -v to see.</p>
 <li>after the bsd's net is up (interface reset seen), do one more V6 reboot
   (down/up/v6boot) — a V6 booted while the bsd was off, or an imp2 restart
   after its boot, leaves the V6 daemon reset-looping (#ncw op=5).  With the
-  V6 freshly booted on a live net the next ncpc 1 gives login: at once.</li>
+  V6 freshly booted on a live net the next ncpc 1 gives login: at once.
+  <em>[Corrected in §87: the old order works too — no V6 reboot needed; the
+  op=5 burst is just ir_reset's one h_dead sweep.]</em></li>
 </ul>
 
 <pre>
@@ -2469,6 +2471,56 @@ to re-open).  Whether an abrupt Ctrl-C close is the trigger is untested —
 a "proper logout" attempt (^D inside the V6) was swallowed by ncpc's line
 handling ("Terminated").  So: after a use, expect to reboot the V6 — which
 is what start.py's 6th step does for you.</p>
+
+<p><em>Corrected in §87: svrtel does accept connection after connection —
+the answer to the second ./ncpc 1 is "Sorry, no ptys" (its pty is not free
+yet), and that answer was missed while waiting for "login:".  The 6th step
+and the smoke check are gone.</em></p>
+
+<h2>87. Corrections to §86 and §77: svrtel takes successive connections; the V6 need not boot after the 2.11BSD; cold start re-ordered to 1m43 <span class="date">31 Dec 2026</span></h2>
+
+<p><b>"The V6 svrtel serves one connection per boot" (§86) — wrong.</b>
+Oscar proved on the arpanet-zoo that the V6's Old Telnet server takes
+incoming users one after another (<code>connection on ttyA.</code>
+repeatedly, "No ptys" between successful connections).  Our test bed
+agrees: after a session closed with Ctrl-C the next <code>./ncpc 1</code>
+is accepted — and answers <code>Sorry, no ptys</code> (the V6's pty pool
+is tiny and the previous session's pty is not free yet).  What §86 saw was
+that answer being missed while waiting for "login:".  Removed: start.py's
+smoke check (it consumed a pty) and the "one more V6 reboot" step.</p>
+
+<p><b>"The V6 must boot after seeing the 2.11BSD alive" (§77, §61) — wrong
+too.</b>  The daemon's alive-host bitmap <code>h_up_bm</code> (nosc-files/
+ncpd hstat.c) is only read by <code>chk_host()</code> on the outbound
+path; it is set by <code>hs_alive()</code>, called from the host-host
+handlers (hr_rfc for RTS/STR, hr_nop, hr_eco, hr_rst, hr_rrp) — i.e. any
+message from the host marks it alive.  So the 2.11BSD's first RTS (an
+<code>./ncpc 1</code>) revives host 41 in the V6 daemon, and an inbound
+connection never consults the bitmap.  The "#ncw op=5 reset loop" was a
+misreading of the instrumentation: op is the index into ncpoptable
+(ncpio.c), op=5 is wf_reset, and ir_reset() does <code>for (host = 1;
+host &lt; 256; host++) h_dead()</code> — each h_dead ends in kw_reset(h):
+255 wf_reset calls in one burst per IMP interface reset, not a loop.  The
+dead bit does block the V6-initiated direction (chk_host → host-host RST
+→ "Can't connect to host", the §61 symptom) until the other host has sent
+something.</p>
+
+<p><b>Tested — the old order, no V6 reboot:</b> the V6 booted while the
+2.11BSD was still off the net → 2.11BSD up, imp2 restarted →
+<code>./ncpc 1</code> → <code>login:</code> and the V6 console "Old
+Telnet server: connection on ttyA." — it works.</p>
+
+<p><b>The cold start, re-ordered (start.py):</b> 4 steps — simulators up,
+2.11BSD login (root) + <code>cd /usr/src</code>, IMP 41 restart → "imp0:
+interface reset", V6 boot → svrtel ready.  No V6 reboots, no smoke check.
+<code>make start</code> 1m43 (2.11BSD boot+login 68 s, imp2 restart 20 s,
+V6 boot 14 s) instead of 2m04–3m39.  Also fixed: the 120 s stall waiting
+for "Daemon process number" in v6_boot — the following #ncw flood pushes
+the line out of the tmux scrollback (the window holds only ~590 lines
+despite history-limit 50000); it now reads console.log.</p>
+
+<p>README.md, release/README.md, development/work/testbed/README.md and
+the start.py comments corrected accordingly.</p>
 
 </body>
 </html>

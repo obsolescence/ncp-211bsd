@@ -40,6 +40,75 @@ To rebuild the 2.11BSD disk image from the stock 2.11BSD disk:
 `python3 development/work/testbed/build_image.py --base 2.11BSD_rq.dsk`
 (see [release/BUILD-DISK.md](release/BUILD-DISK.md)).
 
+## Test drive
+
+`make start` boots the four simulators in a tmux session and lands you at
+the 2.11BSD console (window `bsd`, in `/usr/src`).  One tmux window per
+simulator:
+
+| window | what it is |
+|--------|------------|
+| `imp1` | H316 IMP 40 — the Unix V6's IMP |
+| `imp2` | H316 IMP 41 — the 2.11BSD's IMP |
+| `v6`   | Unix V6 console — root shell (no password) |
+| `bsd`  | 2.11BSD console — root shell (password `Secret99`) |
+
+### tmux keys
+
+| key | action |
+|-----|--------|
+| `Ctrl-b` then `n` | next window: imp1 → imp2 → v6 → bsd → imp1 … |
+| `Ctrl-b` then `p` | previous window |
+| `Ctrl-b` then `0` `1` `2` `3` | straight to imp1 / imp2 / v6 / bsd |
+| `Ctrl-b` then `d` | detach — the test bed keeps running |
+
+Re-attach from the repo directory:
+
+    tmux -S development/work/testbed/run/tb.sock attach -t tb
+
+or pick a window and attach in one go:
+
+    python3 development/work/testbed/tb.py console v6
+
+`make stop` shuts the whole test bed down.
+
+### On the 2.11BSD console (`bsd` window, in /usr/src)
+
+| task | command | what happens |
+|------|---------|--------------|
+| telnet to the V6 | `./ncpc 1` | `login:` → `root` (no password) → V6 shell (`ls`, `date`, …). **Ctrl-C exits** the telnet client — it closes the NCP connection and gives the 2.11BSD prompt back |
+| FTP to the V6 | `./ftp` | `Username: ftp` → `Password: secret` → `ftp> ls`, `ftp> get /etc/passwd /tmp/pwv6` (get remote local), `ftp> put /tmp/up1 up1` (put local remote), `ftp> bye` |
+| mail to a V6 user | `echo hello | ./sndmsg root` | ends with `256 Mail Delivered`; read it on the V6: `cat /.mail` (the V6 login says "You have mail.") |
+| read the 2.11BSD mailbox | `cat /usr/spool/mail/root` | mail addressed to 2.11BSD `root` |
+
+### On the Unix V6 console (`v6` window)
+
+| task | command | what happens |
+|------|---------|--------------|
+| telnet to the 2.11BSD | `tn 41 1` | `login:` → `root` → `Password:` → `Secret99` → 2.11BSD shell. Exit: **Ctrl-D** (logs out) or **Ctrl-\\** (quits `tn`) |
+| FTP to the 2.11BSD | `ftp BSD211` | `log` (any name/password) → `get auto1 hello` (remote local), `!cat hello`, `put hello upfile`, `bye` |
+| mail to the 2.11BSD | see below | |
+
+Mail from the V6 to the 2.11BSD goes through the V6's mailer: the queue file's
+first line is `host:userlist:return:` (`BSD211:root::`), the rest is the message —
+
+    echo BSD211:root:: > /usr/netmail/m1
+    echo hello from the V6 >> /usr/netmail/m1
+    /usr/net/etc/mailer 20 3 1 &
+    # after ~20 s, on the 2.11BSD:  cat /usr/spool/mail/root
+
+(With all the V6 daemons running the 16-bit V6 can say `No mem` when you
+start the mailer — it is tight on memory.)
+
+Note: the V6's "Old Telnet server" takes connection after connection, but
+its pty pool is tiny: a `./ncpc 1` right after a session closed with Ctrl-C
+is accepted and answers `Sorry, no ptys` (the previous session's pty is not
+free yet — the arpanet-zoo V6 shows the same "No ptys" lines between
+successful connections).  If a `./ncpc 1` stops answering altogether, or
+the V6 is out of memory (`No mem` on its `ps`), reboot it:
+
+    python3 development/work/testbed/tb.py down v6; python3 development/work/testbed/tb.py up v6; python3 development/work/testbed/tb.py v6boot
+
 ## The NCP suite (status 31 Dec 2026)
 
 Everything runs in user space over one daemon on the 2.11BSD side:
@@ -80,24 +149,14 @@ What works end to end on the test bed (2.11BSD host 41 ↔ Unix V6 host 40):
   `.` → 256 Mail Delivered, appended to /usr/spool/mail/<user>.  The V6's
   own mailer daemon (`/usr/net/etc/mailer`) delivers through the same path.
 
-### Usage (2.11BSD console)
+### On the 2.11BSD disk
 
 `/etc/rc.local` runs `/usr/src/netstart` at boot (ifconfig imp0 + ncpd2,
-teld, ftpd), so the suite is up after login.  Then:
-
-```
-cd /usr/src
-./ncpc 1          # telnet to the V6 at 10.0.0.40 (login: root)
-./ftp             # FTP to the V6 (ls, get /etc/passwd, put file, ...)
-echo hello | ./sndmsg root    # mail to V6 user root
-# on the V6: tn 41 1 → login: root → password   (teld)
-# on the V6: ftp BSD211 → log → get / put       (ftpd)
-```
-
-The software lives on the 2.11BSD disk in `/usr/src` (sources:
-`ntel.c`, `ncpd2.c`, `ncpc.c`, `ftp.c`, `sndmsg.c`, `teld.c`, `ftpd.c`,
-also kept in `development/work/bsd211-src/` here; `/etc/rc.local` copy in
-`development/work/bsd211-src/rc.local`).
+teld, ftpd), so the suite is up after login — see [Test drive](#test-drive)
+above for the commands.  The software lives on the 2.11BSD disk in `/usr/src`
+(sources: `ntel.c`, `ncpd2.c`, `ncpc.c`, `ftp.c`, `sndmsg.c`, `teld.c`,
+`ftpd.c`; also kept in `development/work/bsd211-src/` here; `/etc/rc.local`
+copy in `development/work/bsd211-src/rc.local`).
 
 ## Layout
 
@@ -117,20 +176,23 @@ also kept in `development/work/bsd211-src/` here; `/etc/rc.local` copy in
 ### Test bed recipe (fresh boot)
 
 ```
-python3 development/work/testbed/tb.py up imp1 imp2 v6
-python3 development/work/testbed/tb.py v6boot           # V6: smalldaemon, ftpsvr, svrtel...
-python3 development/work/testbed/tb.py up bsd           # rc.local runs netstart (ncpd2+teld+ftpd)
-# on the 2.11BSD console: login: root
+python3 development/work/testbed/tb.py up imp1 imp2 v6 bsd   # rc.local runs netstart (ncpd2+teld+ftpd)
+# on the 2.11BSD console: login: root  →  cd /usr/src
 python3 development/work/testbed/tb.py down imp2 && python3 development/work/testbed/tb.py up imp2
 #   wait for "imp0: interface reset" on the console (~20 s) - state UP
-python3 development/work/testbed/tb.py down v6; python3 development/work/testbed/tb.py up v6; python3 development/work/testbed/tb.py v6boot
-# then on the 2.11BSD: cd /usr/src; ./ncpc 1   → login:  (the V6 is fresh)
+python3 development/work/testbed/tb.py v6boot                # V6: smalldaemon, ftpsvr, svrtel...
+# then on the 2.11BSD: ./ncpc 1   → login:
 ```
+
+This is what `make start` does (the V6 boots last, once the 2.11BSD is on
+the net — the other order works too, the V6 then picks host 41 up from the
+2.11BSD's first message).
 
 Notes: `ifconfig imp0 10.0.0.41` alone does not set UP — a second
 `ifconfig imp0 up` does.  If `ping 10.0.0.40` says “Network is down”,
-`imp_state` is not `IMPS_UP` — restart imp2 (see above).  A failed dance
-leaves the V6's svrtel listener dead — `tb.py down v6; up v6; v6boot` again.
+`imp_state` is not `IMPS_UP` — restart imp2 (see above).  If `./ncpc 1`
+stops answering (or the V6 says `No mem`), reboot the V6:
+`tb.py down v6; up v6; v6boot`.
 Before rebooting the 2.11BSD after a kernel build, wait for `make install`
 to finish and check `/unix` `/netnix` sizes (an interrupted install once left
 `/netnix` 0 bytes and broke the boot).  Check for stale simh processes

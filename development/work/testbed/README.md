@@ -59,7 +59,7 @@ environment variables, `testbed/bin/<name>`, then the known local paths:
 
     python3 development/work/testbed/tb.py up imp1 imp2 v6
     python3 development/work/testbed/tb.py v6boot            # types rlnew, login root, starts the daemons
-    python3 development/work/testbed/tb.py up bsd            # 2.11BSD boots multiuser (login root, no password)
+    python3 development/work/testbed/tb.py up bsd            # 2.11BSD boots multiuser (login root, password Secret99)
     python3 development/work/testbed/tb.py status
     python3 development/work/testbed/tb.py tail v6 -n 30
     python3 development/work/testbed/tb.py send v6 "ls /usr/net"

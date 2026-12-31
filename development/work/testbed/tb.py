@@ -307,7 +307,22 @@ def v6_boot():
     if wait_for('v6', r'(?m)^#\s*$', timeout=60) is None:
         return
     send('v6', '/usr/net/etc/smalldaemon &')
-    wait_for('v6', r'Daemon process number', timeout=120)
+    # the daemon's message is followed by a flood of #ncw console lines
+    # (op=5 ...) which pushes it out of the tmux scrollback at once (the
+    # window holds only ~600 lines): watch the console log file instead
+    clog = os.path.join(RUN, 'v6', 'console.log')
+
+    def _dcount():
+        try:
+            return open(clog, errors='ignore').read().count('Daemon process number')
+        except OSError:
+            return 0
+    n0 = _dcount()
+    end = time.time() + 120
+    while time.time() < end:
+        if _dcount() > n0:
+            break
+        time.sleep(0.3)
     send('v6', '/usr/net/etc/ftpsvr &')
     send('v6', '/usr/net/etc/svrtel &')
     send('v6', '/usr/net/etc/srvrtelnet &')
