@@ -3,18 +3,34 @@
 Everything needed to run a 2.11BSD PDP-11 with the NCP (ARPANET 1822) suite
 next to a Unix V6 "Network Unix" host.
 
-    bsd211.dsk         the 2.11BSD disk with the suite in /usr/src
-    v6.dsk             the Unix V6 host disk (from ncp-unix-v6, hnames:
-                       V6 = 40, BSD211 = 41)
-    ../development/work/testbed/    the test bed: H316 IMP 40 + IMP 41 +
-                       the V6 host + the 2.11BSD host, all on this machine
-    ../development/work/bsd211-src/ the sources (as on the disk)
-    ../log.html        what was done, and how
+## Quick start
 
-The two disk images are kept locally (not in git):
-`../development/work/testbed/images/bsd211.dsk` (1 GB, gzip -1 ≈ 48 MB) and
-`../development/work/testbed/images/v6.dsk` (10 MB; made by
-`testbed/make_v6_disk.py` from the ncp-unix-v6 release `v6-illinois.dsk`).
+    make           # the disk images (obsolescence.dev) + the simulators
+    make start     # boot the V6, the two IMPs and the 2.11BSD;
+                   # lands you logged in at the 2.11BSD console
+    make stop      # shut it down again
+
+Needs `python3`, `tmux` (`sudo apt install tmux`), a C compiler and `make`.
+The first `make` downloads ~50 MB (disk images) and the open-simh source and
+builds two simulators — a few minutes.  Later `make` runs do nothing.
+
+## What is here
+
+    images.txt             the two disk images: URL (obsolescence.dev/pidp11/) + sha256
+    simh/                  the simulator patches (pdp11-imp, h316) and the build recipe
+    ../development/...     setup.py, start.py, tb.py (the test bed)
+    ../log.html            what was done, and how — the development log
+
+The disk images themselves are not in git — `make` downloads them from
+https://obsolescence.dev/pidp11/:
+
+    ncp-211bsd.gzip  ->  bsd211.dsk   1 GB (gzip ≈ 48 MB): 2.11BSD with the suite
+    ncp-unix-v6.gzip ->  v6.dsk       10 MB: the Unix V6 host disk
+                                      (from ncp-unix-v6; hnames: V6=40, BSD211=41)
+
+The sha256 of the *decompressed* image is recorded in `images.txt`.  If the
+downloaded image differs, the setup script warns (the image on the server is
+probably newer than this repo copy) and carries on — it is not an error.
 
 ## The 2.11BSD disk
 
@@ -36,10 +52,17 @@ and starts `ncpd2`, `teld`, `ftpd`.
     # on the V6: tn 41 1 → login: root → password     (teld → /bin/login)
     # on the V6: ftp BSD211 → log → get / put         (ftpd)
 
-## Boot it (the test bed)
+## The test bed
 
 The test bed puts a Unix V6 host (#40) and the 2.11BSD host (#41) behind two
 simulated H316 IMPs on this machine (UDP loopback), driven by `tb.py`:
+the four simulators run in tmux windows `imp1 imp2 v6 bsd` — Ctrl-b n cycles
+them, Ctrl-b d detaches, `tb.py console bsd` re-attaches.
+
+`make start` does the cold start (log §77/§79) for you: V6 up, 2.11BSD up
+and logged in as root, IMP 41 restarted once (its startup NOOPs bring the
+2.11BSD's imp0 up), V6 rebooted, `./ncpc 1` tried once — then the console is
+handed to you.  By hand, the same steps:
 
     cd ../development/work/testbed
     python3 tb.py up imp1 imp2 v6
@@ -51,11 +74,10 @@ simulated H316 IMPs on this machine (UDP loopback), driven by `tb.py`:
     python3 tb.py down v6; python3 tb.py up v6; python3 tb.py v6boot
     # on the 2.11BSD: cd /usr/src; ./ncpc 1   → login:
 
-Needs: the simh builds with the IMP devices — `pdp11-imp` (open-simh +
-the patches in ncp-unix-v6's `release/simh/`) and the H316 IMP simulator
-(`h316`, from the arpanet-zoo / open-simh).  `tb.py` looks for them in
-`TB_H316` / `TB_PDP11`, `testbed/bin/`, then the known local paths — see
-`../development/work/testbed/README.md`.
+The simulators come from open-simh (pinned commit + the patches in `simh/`);
+`setup.py` builds them into `../development/work/testbed/bin/` (`pdp11`,
+`h316`).  `tb.py` looks for them in `TB_H316` / `TB_PDP11`,
+`testbed/bin/`, then the known local paths.
 
 The V6 side is the companion project
 [ncp-unix-v6](https://github.com/obsolescence/ncp-unix-v6): its daemon

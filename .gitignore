@@ -14,8 +14,9 @@ __pycache__/
 # logs and runtime noise
 *.log
 
-# test bed: local images, runtime state, simulator binaries
+# test bed: local images, runtime state, simulator binaries + build tree
 /development/work/testbed/run/
 /development/work/testbed/images/
 /development/work/testbed/bin/
+/development/work/testbed/simh-build/
 *.paste

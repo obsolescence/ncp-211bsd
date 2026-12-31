@@ -2294,5 +2294,54 @@ zero-network “make” (vendored simh + images in the repo) is possible but
 expensive in size, licensing care and maintenance — I would not start
 there.</p>
 
+<h2>83. The demo in one command: <code>make</code> and <code>make start</code> <span class="date">31 Dec 2026</span></h2>
+
+<p>For beta testers the test bed is now built and booted by two commands at
+the repo root:</p>
+
+<pre>
+    make           the two disk images (from obsolescence.dev/pidp11/) +
+                   the simulators (open-simh + the IMP patches)
+    make start     boot the V6, the two H316 IMPs and the 2.11BSD;
+                   lands you logged in at the 2.11BSD console
+    make stop      shut it down
+</pre>
+
+<p><b>setup.py</b> (development/work/testbed/setup.py, run by <code>make</code>):
+reads <code>release/images.txt</code> — bsd211.dsk ← ncp-211bsd.gzip and
+v6.dsk ← ncp-unix-v6.gzip on https://obsolescence.dev/pidp11/ (the base URL
+can be overridden with TB_IMAGE_URL) — downloads them if missing, gunzips
+them, and compares the sha256 of the decompressed image with the one
+recorded in images.txt.  A mismatch is a <b>warning only</b> (the image on
+the server is probably newer than the repo) — never a show stopper.  Then
+the simulators: the open-simh tarball of the pinned commit 87eb7d5e, the
+three patches now copied into release/simh/, build pdp11 + h316 into
+development/work/testbed/bin/ (~2 min).  It warns if tmux is not installed
+(tmux is needed for <code>make start</code>).</p>
+
+<p>A build snag: the combined h316-zoo.patch patches H316/CMakeLists.txt but
+not the legacy makefile's H316 source list — the h316 link failed on
+<code>tty1_int_pending</code> / <code>ncc_dev</code>.  setup.py adds
+<code>h316_ncc.c</code> to the makefile's H316 list itself (as the
+arpanet-zoo tree has it).  With that: bin/pdp11 2.99 MB, bin/h316 1.15 MB.</p>
+
+<p><b>start.py</b> (run by <code>make start</code>) is the §77/§79 cold start
+made automatic: imp1 imp2 v6 up → v6boot → bsd up → wait for login: → root
+(the documented test-bed password) → down/up imp2 → wait for
+"imp0: interface reset" → down/up v6 + v6boot → cd /usr/src → a smoke check
+(<code>./ncpc 1</code> must get the V6's <code>login:</code>, Ctrl-C closes
+it) → attach the tmux session at the bsd window (or print the attach
+command).  A race showed on the first run: wait_for matched the
+<b>boot-time</b> "imp0: interface reset" (the console already has one from
+rc.local's ifconfig) and went on before IMP 41 was really back — the first
+./ncpc 1 then hung.  Fixed: count the occurrences on the console and wait
+for a new one.</p>
+
+<p>Verified: <code>make</code> built both simulators from scratch in ~2 min;
+<code>make start</code> took 1m40–2m and its smoke check passed; then
+./ncpc 1 → login: root → echo START-SCRIPT-OK worked.  The image sha256s in
+release/images.txt are those of the current disk images (obsolescence.dev's
+/pidp11/ files do not exist yet — they are Oscar's upload).</p>
+
 </body>
 </html>

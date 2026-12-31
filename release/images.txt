@@ -1,0 +1,15 @@
+# ncp-211bsd test-bed disk images.
+#
+# Downloaded by development/work/testbed/setup.py (`make` at the repo root)
+# from https://obsolescence.dev/pidp11/  (override the base URL with the
+# TB_IMAGE_URL environment variable).
+#
+# Columns:  image file   archive on the server   sha256 of the decompressed
+#           image (what the script checks)      date
+#
+# The sha256 is of the raw .dsk after gunzip.  If a downloaded image differs
+# the setup script WARNS (the image on the server is probably newer than
+# this repo) and carries on; update this file when the images are refreshed.
+#
+bsd211.dsk   ncp-211bsd.gzip    dc16ce11e07589fc8d47ec834b983eb577d5e4c4073e5b45075132abc0f6becc   2026-12-31
+v6.dsk       ncp-unix-v6.gzip   e1be4e199ce772121329f8b6de59c01446c84c7d2736671849278124de1235f5   2026-12-31

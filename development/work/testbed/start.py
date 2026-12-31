@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""ncp-211bsd test bed - start everything and land at the 2.11BSD console.
+
+    python3 development/work/testbed/start.py     (or: make start)
+
+The cold start (log §77/§79):
+
+  1. the two H316 IMPs and the Unix V6 come up; the V6 boots and starts its
+     NCP daemons (smalldaemon, ftpsvr, svrtel, srvrtelnet)
+  2. the 2.11BSD boots (its /etc/rc.local starts ncpd2, teld, ftpd) and is
+     logged in as root
+  3. IMP 41 is restarted once; its startup NOOPs bring the 2.11BSD's imp0
+     up ("imp0: interface reset")
+  4. the Unix V6 is booted again (it has to see the 2.11BSD alive on the net)
+  5. the tmux session is attached at the 2.11BSD console
+
+At the 2.11BSD prompt:
+
+    ./ncpc 1                  telnet to the Unix V6 (login: root)
+    ./ftp                     FTP to the V6 (ls, get, put)
+    echo hi | ./sndmsg root   mail to a V6 user
+
+Ctrl-b n = next window (imp1, imp2, v6, bsd); Ctrl-b d = detach;
+`make stop` halts the test bed.
+"""
+import os
+import shutil
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import tb   # the test bed launcher (same directory)
+
+# the 2.11BSD root password of the test-bed disk image (documented in log.html)
+ROOT_PASSWORD = 'Secret99'
+
+
+def die(msg):
+    print()
+    print(msg)
+    sys.exit(1)
+
+
+def attach():
+    """Attach the tmux session at the 2.11BSD console (or say how to)."""
+    tb.tmux('select-window', '-t', '%s:bsd' % tb.SESSION)
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        os.execvp('tmux', ['tmux', '-S', tb.SOCK, 'attach', '-t', tb.SESSION])
+    print()
+    print('attach with:  python3 development/work/testbed/tb.py console bsd')
+    print('       or:    tmux -S %s attach -t %s' % (tb.SOCK, tb.SESSION))
+
+
+def main():
+    if shutil.which('tmux') is None:
+        die('tmux is not installed - the test bed needs it:\n'
+            '    sudo apt install tmux   (or your package manager)')
+    for f in ('bsd211.dsk', 'v6.dsk'):
+        if not os.path.exists(os.path.join(tb.IMAGES, f)):
+            die('disk image %s is missing - run `make` first.' % f)
+    for kind in ('h316', 'pdp11'):
+        try:
+            tb.simh_binary(kind)
+        except SystemExit:
+            die('the %s simulator is missing - run `make` first.' % kind)
+
+    if tb.session_up() and tb.window_exists('bsd'):
+        print('the test bed is already running - attaching')
+        attach()
+        return
+
+    def say(s):
+        print(s, flush=True)
+
+    say('ncp-211bsd test bed - cold start')
+    say('1/4  IMPs + Unix V6: starting ...')
+    tb.gen(verbose=False)
+    tb.up(['imp1', 'imp2', 'v6'])
+    tb.v6_boot()
+
+    say('2/4  2.11BSD: booting (takes a minute or two) ...')
+    tb.up(['bsd'])
+    if tb.wait_for('bsd', r'login:', timeout=300) is None:
+        die('the 2.11BSD never reached the login prompt - see `tb.py tail bsd`.')
+    tb.send('bsd', 'root')
+    if tb.wait_for('bsd', r'Password:', timeout=60) is None:
+        die('no Password: prompt - see `tb.py tail bsd`.')
+    tb.send('bsd', ROOT_PASSWORD)
+    if tb.wait_for('bsd', r'(?m)^#\s*$', timeout=120) is None:
+        die('the 2.11BSD root login did not succeed - see `tb.py tail bsd`.')
+    say('     logged in as root')
+
+    say('3/4  restarting IMP 41: its startup NOOPs bring imp0 up ...')
+    # (the console already shows one "imp0: interface reset" from the boot-time
+    #  ifconfig - wait for a NEW one, i.e. a higher occurrence count)
+    seen = tb.tail('bsd', 2000).count('imp0: interface reset')
+    tb.down(['imp2'])
+    tb.up(['imp2'])
+    end = time.time() + 180
+    got = False
+    while time.time() < end:
+        if tb.tail('bsd', 2000).count('imp0: interface reset') > seen:
+            got = True
+            break
+        time.sleep(0.5)
+    if not got:
+        say('     WARNING: no new "imp0: interface reset" seen - the IMP may be down; continuing.')
+
+    say('4/4  rebooting the Unix V6 (it must see the 2.11BSD alive) ...')
+    tb.down(['v6'])
+    tb.up(['v6'])
+    tb.v6_boot()
+
+    tb.send('bsd', 'cd /usr/src')
+    time.sleep(0.5)
+
+    say('5/5  checking that the V6 answers (./ncpc 1) ...')
+    ok = False
+    for attempt in (1, 2):
+        tb.send('bsd', './ncpc 1')
+        if tb.wait_for('bsd', r'login:', timeout=30) is not None:
+            ok = True
+            break
+        say('     no login: - closing the connection and trying again ...')
+        tb.tmux('send-keys', '-t', '%s:bsd' % tb.SESSION, 'C-c')
+        time.sleep(1.0)
+    if ok:
+        say('     the V6 answered login: - closing the test connection')
+        tb.tmux('send-keys', '-t', '%s:bsd' % tb.SESSION, 'C-c')
+        time.sleep(1.0)
+    else:
+        say('     WARNING: ./ncpc 1 got no answer - see the bsd window')
+
+    say('')
+    say('the test bed is up - the 2.11BSD console, in /usr/src:')
+    say('')
+    say('    ./ncpc 1                  telnet to the Unix V6  (login: root)')
+    say('    ./ftp                     FTP to the V6')
+    say('    echo hi | ./sndmsg root   mail to a V6 user')
+    say('')
+    say('Ctrl-b n = next window (imp1, imp2, v6, bsd);  Ctrl-b d = detach;  make stop')
+    attach()
+
+
+if __name__ == '__main__':
+    main()

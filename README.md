@@ -24,6 +24,18 @@ protocol reference).  See [development/EXPLORATION.md](development/EXPLORATION.m
 in [`log.html`](https://obsolescence.github.io/ncp-211bsd/log.html); the
 workshop (sources, tools) is under [`development/`](development/).
 
+## Quick start — the demo test bed
+
+    make           # the two disk images (from obsolescence.dev) + the simulators
+    make start     # boot the Unix V6, the two H316 IMPs and the 2.11BSD;
+                   # lands you logged in at the 2.11BSD console
+    make stop      # shut it down again
+
+Needs `python3`, `tmux` (`sudo apt install tmux`), a C compiler and `make`.
+The first `make` takes a few minutes (downloads ≈50 MB of disk images + the
+open-simh source, builds `pdp11-imp` and `h316`); later runs do nothing.
+At the 2.11BSD prompt: `cd /usr/src`, then `./ncpc 1` → the V6 `login:`.
+
 ## The NCP suite (status 31 Dec 2026)
 
 Everything runs in user space over one daemon on the 2.11BSD side:
