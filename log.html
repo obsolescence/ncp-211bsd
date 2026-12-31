@@ -2434,5 +2434,41 @@ built image passed → suite works.  After the test the working image was
 restored (images/bsd211.dsk ← .prebuild); the built one kept as
 images/bsd211.dsk.built-fromsource (not in git).</p>
 
+<h2>86. <code>make start</code> polish: the hint on the console, a V6-ready wait, a UDP-port guard — and the svrtel question <span class="date">31 Dec 2026</span></h2>
+
+<p><b>The hint was invisible.</b>  After <code>make start</code> attaches the tmux
+session the screen is the 2.11BSD console — the "the test bed is up …" text
+printed before attaching was covered by the tmux screen.  Now start.py
+echoes it on the 2.11BSD console itself (five <code>echo</code> lines, above
+the prompt): <code>./ncpc 1</code>, <code>./ftp</code>,
+<code>echo hi | ./sndmsg root</code>, and the tmux keys.</p>
+
+<p><b>The "no login: - trying again" line.</b>  After the V6 boot the smoke
+check could run before the V6's svrtel was listening.  start.py now waits
+for the svrtel's "Awaiting connection" (v6 window) after both V6 boots
+(<code>wait_v6_ready</code>).  make start then: 5/6 answered on the first
+try; the whole run 2m17.</p>
+
+<p><b>A dead-on-arrival run:</b> the IMP simulators had started with
+"Can't open Datagram socket … / Sockets: bind error 98 – Address already in
+use" (the UDP ports still held by a leftover process) — the H316s ran with
+dead links ("HI1 - UNRECOVERABLE I/O ERROR!") and the 2.11BSD's imp0 never
+came up (no "imp0: interface reset").  start.py now notices that message
+right after the first up and stops with "make stop, then make start".</p>
+
+<p><b>"The V6 svrtel serves one connection per boot" — really?</b>  The
+observation stands: after one svrtel connection has been used and closed
+(the smoke check's <code>./ncpc 1 → login: → Ctrl-C</code>), another
+<code>./ncpc 1</code> in the same V6 boot hangs until the 60 s timeout —
+on the old and the new image, several times.  The V6 console shows svrtel
+re-opening its listener and failing ("Open failure."), the #ncw trace
+<code>op=3 st=49 ret=43</code> (EDAEIO, then ENCPINV); a V6 reboot clears
+it.  But "one per boot" is shorthand, not a design fact: the V6-side state
+after a session apparently isn't cleaned up (svrtel's main loop is written
+to re-open).  Whether an abrupt Ctrl-C close is the trigger is untested —
+a "proper logout" attempt (^D inside the V6) was swallowed by ncpc's line
+handling ("Terminated").  So: after a use, expect to reboot the V6 — which
+is what start.py's 6th step does for you.</p>
+
 </body>
 </html>

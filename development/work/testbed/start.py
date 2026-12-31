@@ -42,6 +42,16 @@ def die(msg):
     sys.exit(1)
 
 
+def wait_v6_ready(timeout=180):
+    """Wait until the V6's svrtel is listening (its 'Awaiting connection')."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if 'Awaiting connection' in tb.tail('v6', 200):
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def attach():
     """Attach the tmux session at the 2.11BSD console (or say how to)."""
     tb.tmux('select-window', '-t', '%s:bsd' % tb.SESSION)
@@ -78,6 +88,13 @@ def main():
     tb.gen(verbose=False)
     tb.up(['imp1', 'imp2', 'v6'])
     tb.v6_boot()
+    # a leftover simulator (an old test bed, an interrupted run) still holding
+    # the UDP ports: the sims then start with "Can't open Datagram socket"
+    # and the IMP links are dead
+    for name in ('imp1', 'imp2'):
+        if 'Datagram socket' in tb.tail(name, 100):
+            die('the %s simulator could not open its UDP port (still in use).\n'
+                '   Is another test bed running?  make stop, then make start.' % name)
 
     say('2/6  2.11BSD: booting (takes a minute or two) ...')
     tb.up(['bsd'])
@@ -111,6 +128,8 @@ def main():
     tb.down(['v6'])
     tb.up(['v6'])
     tb.v6_boot()
+    if not wait_v6_ready():
+        say('     WARNING: the V6 svrtel did not report "Awaiting connection" - continuing')
 
     tb.send('bsd', 'cd /usr/src')
     time.sleep(0.5)
@@ -147,6 +166,17 @@ def main():
     tb.down(['v6'])
     tb.up(['v6'])
     tb.v6_boot()
+    wait_v6_ready()
+
+    # the hints must be where the user looks: on the 2.11BSD console (the
+    # stdout text below is covered by the tmux screen as soon as we attach)
+    for h in ("echo 'the test bed is up.   At this prompt:'",
+              "echo '  ./ncpc 1                  telnet to the Unix V6  (login: root)'",
+              "echo '  ./ftp                     FTP to the V6'",
+              "echo '  echo hi | ./sndmsg root   mail to a V6 user'",
+              "echo 'Ctrl-b n = next window,  Ctrl-b d = detach,  make stop'"):
+        tb.send('bsd', h)
+        time.sleep(0.4)
 
     say('')
     say('the test bed is up - the 2.11BSD console, in /usr/src:')
