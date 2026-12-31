@@ -4,6 +4,9 @@
 > **Part of the Arpanet Reconstruction Project.**
 > Run your own Arpanet: <https://obsolescence.dev/arpanet_run.html>
 
+**The development log — the whole story, step by step — is the HTML blog:
+[obsolescence.github.io/ncp-211bsd/log.html](https://obsolescence.github.io/ncp-211bsd/log.html).**
+
 Re-hosting the Unix V6 "Network Unix" NCP stack on 2.11BSD for the PDP-11,
 so a 2.11BSD machine can sit on the ARPANET next to our V6 hosts.
 
