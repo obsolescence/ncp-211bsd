@@ -11,5 +11,5 @@
 # the setup script WARNS (the image on the server is probably newer than
 # this repo) and carries on; update this file when the images are refreshed.
 #
-bsd211.dsk   ncp-211bsd.gzip    dc16ce11e07589fc8d47ec834b983eb577d5e4c4073e5b45075132abc0f6becc   2026-12-31
-v6.dsk       ncp-unix-v6.gzip   e1be4e199ce772121329f8b6de59c01446c84c7d2736671849278124de1235f5   2026-12-31
+bsd211.dsk   ncp-211bsd.gzip    36000c8e0e5f06d1d1d19f0f3478f4dae40b48adbc4c4ea30250a43c7244ea38   2026-12-31
+v6.dsk       ncp-unix-v6.gzip   c0f76396dc0eed1aa5ef532458820853b5e22dda8babe7cb5f78398934555ff8   2026-12-31

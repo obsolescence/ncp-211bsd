@@ -2343,5 +2343,32 @@ for a new one.</p>
 release/images.txt are those of the current disk images (obsolescence.dev's
 /pidp11/ files do not exist yet — they are Oscar's upload).</p>
 
+<h2>84. The two disk images are on obsolescence.dev <span class="date">31 Dec 2026</span></h2>
+
+<pre>
+gzip -1 images/bsd211.dsk  ->  ncp-211bsd.gzip   48,418,187 B
+gzip -1 images/v6.dsk      ->  ncp-unix-v6.gzip   2,957,187 B
+rsync -> myvps:public_html/pidp11/   (the PiDP-11 downloads dir)
+</pre>
+
+<p>Both are live: <code>https://obsolescence.dev/pidp11/ncp-211bsd.gzip</code>
+and <code>.../ncp-unix-v6.gzip</code> — HTTP 200, the sizes above.  Downloaded
+them back over HTTP and <code>curl | zcat | sha256sum</code> equals the
+images:</p>
+
+<pre>
+bsd211.dsk  36000c8e0e5f06d1d1d19f0f3478f4dae40b48adbc4c4ea30250a43c7244ea38
+v6.dsk      c0f76396dc0eed1aa5ef532458820853b5e22dda8babe7cb5f78398934555ff8
+</pre>
+
+<p>These are the states after the make-start tests (which boot the disks);
+release/images.txt was updated from the pre-test sha256s (dc16…/e1be…) to
+these.  Newcomer path tested for real: with the local images moved aside,
+<code>make</code> downloaded both, gunzipped them (11 s) and — before
+images.txt was updated — printed the sha mismatch as a WARNING and carried
+on, exactly as intended; with the updated images.txt it reports
+“sha256 matches”.  Then <code>make start</code> passed its smoke check
+(1m40–2m) and was stopped again.</p>
+
 </body>
 </html>
