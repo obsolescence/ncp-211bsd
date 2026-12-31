@@ -2085,5 +2085,24 @@ ncpd2, teld and ftpd.  Files: bsd211-src/{ncpd2,ncpc,ftp,sndmsg,teld,ftpd}.c
 not service it; NCP works); the V6 needs a reboot after some hours/sessions
 (memory — "No mem").</p>
 
+
+<h2>79. Boot-time autostart: /etc/rc.local runs /usr/src/netstart <span class="date">31 Dec 2026</span></h2>
+
+<p>Appended to /etc/rc.local (the site hook at the end of /etc/rc):</p>
+
+<pre>
+# NCP suite (ARPA netnix): ncpd2 + teld + ftpd  (see /usr/src/NCP-SUITE)
+if [ -x /usr/src/netstart ]; then
+        /usr/src/netstart &gt;/dev/console 2&gt;&amp;1
+fi
+</pre>
+
+<p>Cold boot with it: up imp1 imp2 v6 → v6boot → up bsd → the boot console
+shows "ncpd2 + teld + ftpd started; if the IMP state is not up, restart
+IMP 41" (no manual ./netstart needed) → login root → tb down/up imp2, wait
+for "imp0: interface reset" (21 s here) → down/up v6 + v6boot → cd /usr/src
+→ ./ncpc 1 → login: → root → echo AUTOSTART-OK ✓.  The rc.local copy is
+also in bsd211-src/rc.local.</p>
+
 </body>
 </html>
