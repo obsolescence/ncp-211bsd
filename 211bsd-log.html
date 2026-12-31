@@ -2104,5 +2104,22 @@ for "imp0: interface reset" (21 s here) → down/up v6 + v6boot → cd /usr/src
 → ./ncpc 1 → login: → root → echo AUTOSTART-OK ✓.  The rc.local copy is
 also in bsd211-src/rc.local.</p>
 
+
+<h2>80. Acceptance on the final cold boot (rc.local autostart, V6 rebooted) <span class="date">31 Dec 2026</span></h2>
+
+<pre>
+ncpc 1 → login: root → V6 shell → echo AUTOSTART-OK → (^C)
+V6 tn 41 1 → login: root → echo TELD-AUTO-OK → ^D            (teld)
+V6 userftp ftp BSD211 → log → get auto1 hello → "First byte of data received",
+   !cat auto1 → hello-from-211bsd                            (ftpd RETR)
+bsd echo AUTO-MSG | ./sndmsg root → 300 / 350 / 256 Mail Delivered   (mail out)
+</pre>
+
+<p>(put, the V6 mailer and the bsd ftp client were exercised in the same
+code state just before: §73-§78.)  The suite is complete: telnet both ways,
+ftp both ways, mail both ways — over NCP with the V6 "Network Unix"
+daemon's protocol, 2.11BSD side built from scratch in user space.
+Checkpoint 23 (bsd211/v6 dsk), all sources pushed.</p>
+
 </body>
 </html>
