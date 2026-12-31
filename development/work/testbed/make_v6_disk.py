@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make testbed/images/v6.dsk from the ncp-unix-v6 release disk.
+"""Make images/v6.dsk from the ncp-unix-v6 release disk.
 
 Take v6-illinois.dsk (the clean zoo disk) and set it up for the test bed:
   /usr/net/hnames      V6 40 / BSD211 41

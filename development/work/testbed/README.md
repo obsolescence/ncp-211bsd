@@ -39,10 +39,10 @@ UDP ports (localhost):
 
 ## Setting up the images
 
-    cd testbed/images
+    cd development/work/testbed/images
     unzip -q ~/Documents/x5/pidp11/v6ncp/release/v6-disks.zip
-    cd ../.. && python3 testbed/make_v6_disk.py
-    cp -n /opt/pidp11/systems/211bsd+/2.11BSD_rq.dsk testbed/images/bsd211.dsk
+    cd ../../.. && python3 development/work/testbed/make_v6_disk.py
+    cp -n /opt/pidp11/systems/211bsd+/2.11BSD_rq.dsk development/work/testbed/images/bsd211.dsk
 
 ## Simulators
 
@@ -57,17 +57,17 @@ environment variables, `testbed/bin/<name>`, then the known local paths:
 
 ## Running
 
-    python3 testbed/tb.py up imp1 imp2 v6
-    python3 testbed/tb.py v6boot            # types rlnew, login root, starts the daemons
-    python3 testbed/tb.py up bsd            # 2.11BSD boots multiuser (login root, no password)
-    python3 testbed/tb.py status
-    python3 testbed/tb.py tail v6 -n 30
-    python3 testbed/tb.py send v6 "ls /usr/net"
-    python3 testbed/tb.py console v6        # attach tmux (session 'tb')
-    python3 testbed/tb.py down              # stop all (^E, q — simh's WRU is ^E)
-    python3 testbed/tb.py log v6            # the console.log file
+    python3 development/work/testbed/tb.py up imp1 imp2 v6
+    python3 development/work/testbed/tb.py v6boot            # types rlnew, login root, starts the daemons
+    python3 development/work/testbed/tb.py up bsd            # 2.11BSD boots multiuser (login root, no password)
+    python3 development/work/testbed/tb.py status
+    python3 development/work/testbed/tb.py tail v6 -n 30
+    python3 development/work/testbed/tb.py send v6 "ls /usr/net"
+    python3 development/work/testbed/tb.py console v6        # attach tmux (session 'tb')
+    python3 development/work/testbed/tb.py down              # stop all (^E, q — simh's WRU is ^E)
+    python3 development/work/testbed/tb.py log v6            # the console.log file
 
-Each node is a tmux window in session `tb` (socket testbed/run/tb.sock),
+Each node is a tmux window in session `tb` (socket development/work/testbed/run/tb.sock),
 so the simulators keep running between commands; `tail`/`send` read and
 type into the window. Set TB_IMP_DEBUG=1 when starting an IMP to have
 simh log the hi1/mi1 message traffic (`set debug stderr`, `set hi1 debug=...`).
@@ -98,5 +98,5 @@ simh log the hi1/mi1 message traffic (`set debug stderr`, `set hi1 debug=...`).
   (`login:`, `#`), not `login: ` / `# `.
 * The IMP 3050 program sends its periodic background report (34 and 55
   words) to the host interface it is told to report to; the V6 driver
-  answers `IMP:HH Ldr format` for each one (see 211bsd-log.html §5).
+  answers `IMP:HH Ldr format` for each one (see log.html §5).
   Open item.

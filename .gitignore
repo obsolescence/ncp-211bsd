@@ -15,7 +15,7 @@ __pycache__/
 *.log
 
 # test bed: local images, runtime state, simulator binaries
-/testbed/run/
-/testbed/images/
-/testbed/bin/
+/development/work/testbed/run/
+/development/work/testbed/images/
+/development/work/testbed/bin/
 *.paste

@@ -1,5 +1,9 @@
 # ncp-211bsd — NCP (ARPANET 1822) on 2.11BSD
 
+> [!IMPORTANT]
+> **Part of the Arpanet Reconstruction Project.**
+> Run your own Arpanet: <https://obsolescence.dev/arpanet_run.html>
+
 Re-hosting the Unix V6 "Network Unix" NCP stack on 2.11BSD for the PDP-11,
 so a 2.11BSD machine can sit on the ARPANET next to our V6 hosts.
 
@@ -11,7 +15,11 @@ Route chosen: the **re-host** (route B) — keep 2.11BSD's own ARPANET IMP
 driver chain (`if_acc` + `if_imp` + `if_uba`, in the `/netnix` image), run
 the NCP protocol in **user space** (`ncpd2`, over `AF_IMPLINK` `SOCK_RAW`),
 and write the client programs fresh for 2.11BSD (the V6 NCP source is the
-protocol reference).  See [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
+protocol reference).  See [development/EXPLORATION.md](development/EXPLORATION.md).
+
+**To run it, start at [`release/README.md`](release/README.md)**; the story is
+in [`log.html`](https://obsolescence.github.io/ncp-211bsd/log.html); the
+workshop (sources, tools) is under [`development/`](development/).
 
 ## The NCP suite (status 31 Dec 2026)
 
@@ -50,7 +58,8 @@ What works end to end on the test bed (2.11BSD host 41 ↔ Unix V6 host 40):
   /.mail).
 - **ftp in** — the V6's userftp (`ftp BSD211` → `log`): `get` (RETR) and
   `put` (STOR) against ftpd; **mail in** — `MAIL user` → 350 → text →
-  `.` → 256 Mail Delivered, appended to /usr/spool/mail/<user>.
+  `.` → 256 Mail Delivered, appended to /usr/spool/mail/<user>.  The V6's
+  own mailer daemon (`/usr/net/etc/mailer`) delivers through the same path.
 
 ### Usage (2.11BSD console)
 
@@ -68,35 +77,34 @@ echo hello | ./sndmsg root    # mail to V6 user root
 
 The software lives on the 2.11BSD disk in `/usr/src` (sources:
 `ntel.c`, `ncpd2.c`, `ncpc.c`, `ftp.c`, `sndmsg.c`, `teld.c`, `ftpd.c`,
-also kept in `bsd211-src/` here; `/etc/rc.local` copy in
-`bsd211-src/rc.local`).
+also kept in `development/work/bsd211-src/` here; `/etc/rc.local` copy in
+`development/work/bsd211-src/rc.local`).
 
 ## Layout
 
-- `docs/FEASIBILITY.md` — the feasibility study: what 2.11BSD already has,
-  the routes considered, the risks, the memory budget, people, history.
-- `211bsd-log.html` — the development log (what was done, what broke, why).
-- `bsd211-src/` — the 2.11BSD-side sources as they live in `/usr/src`.
-- `testbed/` — the test bed: a Unix V6 host (IMP 40, #40) + IMP 40 +
-  IMP 41 + a 2.11BSD host (IMP 41, #41), all on this machine over UDP,
-  driven by `testbed/tb.py`; see `testbed/README.md`.
-
-  ```
-  python3 testbed/tb.py up imp1 imp2 v6
-  python3 testbed/tb.py v6boot
-  python3 testbed/tb.py up bsd
-  ```
+- `release/` — what a visitor needs: the disk images, the how-to;
+  see [`release/README.md`](release/README.md).
+- `log.html` — the development log (what was done, what broke, why);
+  also the publication draft: <https://obsolescence.github.io/ncp-211bsd/log.html>.
+- `development/` — the workshop:
+  - `work/bsd211-src/` — the 2.11BSD-side sources as they live in `/usr/src`
+    (see below);
+  - `work/testbed/` — the test bed: a Unix V6 host (IMP 40, #40) + IMP 40 +
+    IMP 41 + a 2.11BSD host (IMP 41, #41), all on this machine over UDP,
+    driven by `tb.py`; see `work/testbed/README.md`;
+  - `EXPLORATION.md` — the feasibility study: what 2.11BSD already has, the
+    routes considered, the risks, the memory budget, people, history.
 
 ### Test bed recipe (fresh boot)
 
 ```
-python3 testbed/tb.py up imp1 imp2 v6
-python3 testbed/tb.py v6boot                    # V6: smalldaemon, ftpsvr, svrtel...
-python3 testbed/tb.py up bsd                    # rc.local runs netstart (ncpd2+teld+ftpd)
+python3 development/work/testbed/tb.py up imp1 imp2 v6
+python3 development/work/testbed/tb.py v6boot           # V6: smalldaemon, ftpsvr, svrtel...
+python3 development/work/testbed/tb.py up bsd           # rc.local runs netstart (ncpd2+teld+ftpd)
 # on the 2.11BSD console: login: root
-python3 testbed/tb.py down imp2 && python3 testbed/tb.py up imp2
+python3 development/work/testbed/tb.py down imp2 && python3 development/work/testbed/tb.py up imp2
 #   wait for "imp0: interface reset" on the console (~20 s) - state UP
-python3 testbed/tb.py down v6; python3 testbed/tb.py up v6; python3 testbed/tb.py v6boot
+python3 development/work/testbed/tb.py down v6; python3 development/work/testbed/tb.py up v6; python3 development/work/testbed/tb.py v6boot
 # then on the 2.11BSD: cd /usr/src; ./ncpc 1   → login:  (the V6 is fresh)
 ```
 
@@ -110,23 +118,30 @@ to finish and check `/unix` `/netnix` sizes (an interrupted install once left
 (`ss -unp | grep 32141`) — an orphan holds the IMP UDP port and the new
 `imp` device stays “not attached”.
 
-### Layout of the sources
+### Layout of the sources (development/work/bsd211-src/)
 
-- `bsd211-src/` — the 2.11BSD-side sources as they live in `/usr/src`:
-  - `ncpd2.c` — the NCP daemon (sessions, inbound/outbound, listener,
-    waiter; `/tmp/ncpsock` control protocol: `C lskt host` connect,
-    `L` data waiter, `S lskt` inbound listener),
-  - `ntel.c` — telnet client,
-  - `ncpc.c` — raw connection client (`-l` waiter),
-  - `ftp.c` — FTP client,
-  - `sndmsg.c` — mail sender (V6 srvrftp MAIL),
-  - `teld.c` — inbound telnet server (pty + /bin/login),
-  - older experiments: `ncpd.c`, `lsend*.c`, `ldata.c`, `hh.c`, `echo.c`,
-    `rfc.c`, `rfcself.c`, `selfeco.c`, `rimp.c`, `t.c`, `dump.c`, `all.c`.
-- `testbed/` — the test bed scripts and images (`tb.py`; images under
-  `testbed/images/`, checkpoints `*.bak-checkpoint1..13`),
-  tools (`paste_to_bsd.py`, `fsedit.py`, `dumpfs.py`).
-- `211bsd-log.html` — the development log.
+- `ncpd2.c` — the NCP daemon (sessions, inbound/outbound, listener,
+  waiter; `/tmp/ncpsock` control protocol: `C lskt host` connect,
+  `L` data waiter, `S lskt` inbound listener, `D toff moff` data-init),
+- `ncpc.c` — telnet/raw connection client (`-l` waiter),
+- `ftp.c` — FTP client,
+- `sndmsg.c` — mail sender (V6 srvrftp MAIL),
+- `teld.c` — inbound telnet server (pty + /bin/login),
+- `ftpd.c` — inbound FTP server (lskt 3; RETR/STOR + MAIL),
+- `Makefile`, `netstart`, `rc.local`, `NCP-SUITE.txt`,
+- `ntel.c` — older direct-AF_IMPLINK telnet client,
+- older experiments: `ncpd.c`, `lsend*.c`, `ldata.c`, `hh.c`, `echo.c`,
+  `rfc.c`, `rfcself.c`, `selfeco.c`, `rimp.c`, `t.c`, `dump.c`, `all.c`.
+
+### Test bed files (development/work/testbed/)
+
+- `tb.py` — launcher: gen | up | down | status | send | v6boot | tail | log,
+- `imp/` — the H316 IMP 3050 program (simh deposit files),
+- `make_v6_disk.py` — builds images/v6.dsk from the v6-illinois.dsk disk,
+- `tools/` — `paste_to_bsd.py`, `fsedit.py`, `dumpfs.py`, `rebuild_free.py`,
+- `images/` — local only: v6.dsk, bsd211.dsk, checkpoints
+  (`*.bak-checkpoint1..23`),
+- `run/` — local only: per-node node.ini + console.log.
 
 ## Next
 

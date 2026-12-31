@@ -32,19 +32,20 @@
 (ARPANET 1822, the NOSC/Illinois “Network Unix” stack) to 2.11BSD on the
 PDP-11, so a 2.11BSD host can sit on the ARPANET next to the V6 hosts.
 Companion of <a href="https://github.com/obsolescence/ncp-unix-v6">ncp-unix-v6</a>;
-the feasibility study is <code>docs/FEASIBILITY.md</code>.
+the feasibility study is <code>development/EXPLORATION.md</code>.
 Code and notes: <a href="https://github.com/obsolescence/ncp-211bsd">github.com/obsolescence/ncp-211bsd</a> (private).
 Work directory: <code>~/Documents/x5/pidp11/ncp-211bsd/</code>.</p>
 
-<p class="status"><strong>Current state (29 Dec 2026, late):</strong> the test bed is up —
-two simulated H316 IMPs (40 and 41) joined by a modem line, a Unix V6 host on
-IMP 40 (host 0, number 40) running its NCP daemon and telnet servers, and the
-2.11BSD disk (PiDP-11 image, patch 482) booting under the same simh with the
-ACC LH-DH/11 <code>imp</code> device. A <code>NACC 1 / NIMP 1</code> 2.11BSD
-kernel has been built and boots; <code>attaching acc0 csr 167600</code>, and
-<code>ifconfig imp0 10.0.0.41</code> and <code>ifconfig imp0 up</code> now
-work (after fixing the ACC's address, §12). <code>ping 127.0.0.1</code>
-answers; <code>ping 10.0.0.40</code> says “Network is down” — open (§12).</p>
+<p class="status"><strong>Current state (31 Dec 2026):</strong> the suite is complete —
+telnet, FTP and mail, both directions, over NCP with the V6 “Network Unix”
+daemon protocol: <code>ncpc 1</code> (telnet out), <code>teld</code> (inbound
+telnet, lskt 1), <code>ftp</code> (FTP client to the V6 srvrftp),
+<code>ftpd</code> (inbound FTP server, lskt 3: RETR/STOR + MAIL),
+<code>sndmsg</code> (mail out).  The V6's own mailer
+(<code>/usr/net/etc/mailer</code>) delivers into the 2.11BSD mailbox.
+<code>/etc/rc.local</code> starts the suite at boot (netstart → ncpd2, teld,
+ftpd); the cold-start recipe is §77, the acceptance checklist §78, the
+layout note §81.</p>
 
 <p class="bugbox"><strong>Found &amp; fixed: a bug in 2.11BSD's ACC driver (§33).</strong>
 <code>sys/pdpif/if_acc.c</code> <code>accrint()</code> calls
@@ -78,7 +79,7 @@ episode. (The separate 2.11BSD ACC-driver bug, §33, is unaffected and stands.)<
 <h2>1. The decision: re-host, not port <span class="date">29 Dec 2026</span></h2>
 
 <p>After V6, the question was how hard 2.11BSD would be. The feasibility study
-(<code>docs/FEASIBILITY.md</code>) weighed four routes and landed on
+(<code>development/EXPLORATION.md</code>) weighed four routes and landed on
 <strong>route B, “re-host”</strong>:</p>
 
 <ul>
@@ -2120,6 +2121,30 @@ code state just before: §73-§78.)  The suite is complete: telnet both ways,
 ftp both ways, mail both ways — over NCP with the V6 "Network Unix"
 daemon's protocol, 2.11BSD side built from scratch in user space.
 Checkpoint 23 (bsd211/v6 dsk), all sources pushed.</p>
+
+
+<h2>81. Repo layout: follows ncp-unix-v6; the log is log.html <span class="date">31 Dec 2026</span></h2>
+
+<p>The repository was rearranged to the companion repo's layout
+(ncp-unix-v6): the development log is <code>log.html</code> at the root
+(was <code>211bsd-log.html</code>; GitHub Pages, <code>.nojekyll</code>
+added), the workshop lives under <code>development/</code> and what a
+visitor needs under <code>release/</code>.</p>
+
+<pre>
+README.md
+log.html                  (was 211bsd-log.html)
+.nojekyll
+development/
+  EXPLORATION.md           (was docs/FEASIBILITY.md - the feasibility study)
+  work/README.md           the workshop map
+  work/bsd211-src/         (was bsd211-src/) the 2.11BSD-side sources
+  work/testbed/            (was testbed/) tb.py, tools, imp, images, run
+release/README.md          the disks and how to run them
+</pre>
+
+<p>Old paths in the sections above ("bsd211-src/", "testbed/",
+"docs/FEASIBILITY.md", "211bsd-log.html") refer to these moved paths.</p>
 
 </body>
 </html>
