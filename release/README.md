@@ -18,7 +18,9 @@ builds two simulators — a few minutes.  Later `make` runs do nothing.
 
     images.txt             the two disk images: URL (obsolescence.dev/pidp11/) + sha256
     simh/                  the simulator patches (pdp11-imp, h316) and the build recipe
-    ../development/...     setup.py, start.py, tb.py (the test bed)
+    BUILD-DISK.md          how the 2.11BSD disk image is built from source
+    211bsd-kernel.patch    the 4 changed lines of the 2.11BSD kernel (if_imp.c, if_acc.c)
+    ../development/...     setup.py, start.py, build_image.py, tb.py (the test bed)
     ../log.html            what was done, and how — the development log
 
 The disk images themselves are not in git — `make` downloads them from
@@ -31,6 +33,14 @@ https://obsolescence.dev/pidp11/:
 The sha256 of the *decompressed* image is recorded in `images.txt`.  If the
 downloaded image differs, the setup script warns (the image on the server is
 probably newer than this repo copy) and carries on — it is not an error.
+
+## Build the disk image yourself
+
+The image is the stock PiDP-11 2.11BSD disk (2.11BSD_rq.dsk, patch 482) plus
+the changes in [BUILD-DISK.md](BUILD-DISK.md).  From the stock disk the build
+takes one command (~20-30 minutes, the kernel compiles on the 2.11BSD):
+
+    python3 ../development/work/testbed/build_image.py --base 2.11BSD_rq.dsk
 
 ## The 2.11BSD disk
 
@@ -61,8 +71,10 @@ them, Ctrl-b d detaches, `tb.py console bsd` re-attaches.
 
 `make start` does the cold start (log §77/§79) for you: V6 up, 2.11BSD up
 and logged in as root, IMP 41 restarted once (its startup NOOPs bring the
-2.11BSD's imp0 up), V6 rebooted, `./ncpc 1` tried once — then the console is
-handed to you.  By hand, the same steps:
+2.11BSD's imp0 up), V6 rebooted, `./ncpc 1` tried once, and one more V6
+reboot at the end — the V6's Old Telnet server takes one connection per
+boot, so the fresh one is left for your own `./ncpc 1`.  Then the console
+is handed to you.  By hand, the same steps:
 
     cd ../development/work/testbed
     python3 tb.py up imp1 imp2 v6

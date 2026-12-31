@@ -74,12 +74,12 @@ def main():
         print(s, flush=True)
 
     say('ncp-211bsd test bed - cold start')
-    say('1/4  IMPs + Unix V6: starting ...')
+    say('1/6  IMPs + Unix V6: starting ...')
     tb.gen(verbose=False)
     tb.up(['imp1', 'imp2', 'v6'])
     tb.v6_boot()
 
-    say('2/4  2.11BSD: booting (takes a minute or two) ...')
+    say('2/6  2.11BSD: booting (takes a minute or two) ...')
     tb.up(['bsd'])
     if tb.wait_for('bsd', r'login:', timeout=300) is None:
         die('the 2.11BSD never reached the login prompt - see `tb.py tail bsd`.')
@@ -91,7 +91,7 @@ def main():
         die('the 2.11BSD root login did not succeed - see `tb.py tail bsd`.')
     say('     logged in as root')
 
-    say('3/4  restarting IMP 41: its startup NOOPs bring imp0 up ...')
+    say('3/6  restarting IMP 41: its startup NOOPs bring imp0 up ...')
     # (the console already shows one "imp0: interface reset" from the boot-time
     #  ifconfig - wait for a NEW one, i.e. a higher occurrence count)
     seen = tb.tail('bsd', 2000).count('imp0: interface reset')
@@ -107,7 +107,7 @@ def main():
     if not got:
         say('     WARNING: no new "imp0: interface reset" seen - the IMP may be down; continuing.')
 
-    say('4/4  rebooting the Unix V6 (it must see the 2.11BSD alive) ...')
+    say('4/6  rebooting the Unix V6 (it must see the 2.11BSD alive) ...')
     tb.down(['v6'])
     tb.up(['v6'])
     tb.v6_boot()
@@ -115,12 +115,20 @@ def main():
     tb.send('bsd', 'cd /usr/src')
     time.sleep(0.5)
 
-    say('5/5  checking that the V6 answers (./ncpc 1) ...')
+    say('5/6  checking that the V6 answers (./ncpc 1) ...')
     ok = False
     for attempt in (1, 2):
+        # count: the console scrollback already has "login:" from our own
+        # console login - wait for a NEW one (the V6 svrtel prompt)
+        seen = tb.tail('bsd', 2000).count('login:')
         tb.send('bsd', './ncpc 1')
-        if tb.wait_for('bsd', r'login:', timeout=30) is not None:
-            ok = True
+        end = time.time() + 30
+        while time.time() < end:
+            if tb.tail('bsd', 2000).count('login:') > seen:
+                ok = True
+                break
+            time.sleep(0.5)
+        if ok:
             break
         say('     no login: - closing the connection and trying again ...')
         tb.tmux('send-keys', '-t', '%s:bsd' % tb.SESSION, 'C-c')
@@ -131,6 +139,14 @@ def main():
         time.sleep(1.0)
     else:
         say('     WARNING: ./ncpc 1 got no answer - see the bsd window')
+
+    # the V6's "Old Telnet server" takes one connection per boot (a second one
+    # hangs until the 60 s timeout) - reboot the V6 once more so the user's
+    # own ./ncpc 1 is the first connection
+    say('6/6  one more V6 reboot (the V6 svrtel serves one connection per boot) ...')
+    tb.down(['v6'])
+    tb.up(['v6'])
+    tb.v6_boot()
 
     say('')
     say('the test bed is up - the 2.11BSD console, in /usr/src:')

@@ -36,6 +36,10 @@ The first `make` takes a few minutes (downloads ≈50 MB of disk images + the
 open-simh source, builds `pdp11-imp` and `h316`); later runs do nothing.
 At the 2.11BSD prompt: `cd /usr/src`, then `./ncpc 1` → the V6 `login:`.
 
+To rebuild the 2.11BSD disk image from the stock 2.11BSD disk:
+`python3 development/work/testbed/build_image.py --base 2.11BSD_rq.dsk`
+(see [release/BUILD-DISK.md](release/BUILD-DISK.md)).
+
 ## The NCP suite (status 31 Dec 2026)
 
 Everything runs in user space over one daemon on the 2.11BSD side:

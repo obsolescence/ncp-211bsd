@@ -2370,5 +2370,69 @@ on, exactly as intended; with the updated images.txt it reports
 “sha256 matches”.  Then <code>make start</code> passed its smoke check
 (1m40–2m) and was stopped again.</p>
 
+<h2>85. <code>build_image.py</code>: the 2.11BSD disk image from source — and its companion text <span class="date">31 Dec 2026</span></h2>
+
+<p>The question was how a user could rebuild the 2.11BSD disk image from
+source.  Both halves are now in the repo: the script
+(<code>development/work/testbed/build_image.py</code>) and its companion
+text (<code>release/BUILD-DISK.md</code> — what it does, step by step, and
+why), plus the kernel change itself:
+<code>release/211bsd-kernel.patch</code> and the two clean driver files in
+<code>development/work/kernel/</code>.</p>
+
+<p><b>The patch.</b>  The two modified kernel files were read off the working
+disk with <code>cat</code> through the console (which turns tabs into
+spaces), whitespace-normalized and diffed against the stock 2.11BSD source:
+only our edits.  <code>if_imp.c</code>: the fake-host filter (il_host &gt;= 252
+dropped), impnoops 12-byte <code>imp_leader</code> + <code>dl_link = 0</code>.
+<code>if_acc.c</code>: <code>if_rubaget(..., sc-&gt;acc_if)</code> (the
+upstream &amp; bug) — and the leftover no-op <code>accnordy</code> lines are
+not in the clean file.  A third change came to light during the test (see
+below): <code>sys/sys/sys_net.c</code>, the ACC entry in ubdinit[] CSR
+0000000 → 0167600.  Five changed lines in three files.</p>
+
+<p><b>build_image.py</b> — from the stock PiDP-11 2.11BSD disk
+(<code>2.11BSD_rq.dsk</code>, patch 482) to <code>bsd211.dsk</code>, all
+typed at the 2.11BSD console (its own cc builds everything; the tb.py tmux
+session is the driver): log in as root (stock: no password); <code>sed</code>
+NACC 1 / NIMP 1 from PIDP11 → NCP211, <code>./config NCP211</code>, copy the
+PIDP11 Makefile (overlays), <code>sed</code> -DIMP, NDE 0, NETHER 0,
+sys_net.c CSR 0167600, paste the two driver files → <code>make clean; make;
+make install</code> → reboot → paste the suite sources into /usr/src →
+<code>make</code>, chmod netstart, /etc/rc.local (orig kept) → <code>passwd</code>
+Secret99 → sync.  Each command is wrapped
+<code>echo __Sn__; cmd; echo __En__ $?</code> (a new n per command) so
+long runs and stale pane text cannot confuse the waits.</p>
+
+<p><b>What the test caught.</b>  (1) The first run died at the passwd step:
+the state machine read the pane before passwd had printed anything (the old
+<code>#</code> was still the last line) — now it waits for "Changing
+password" first.  (2) The bigger find: the freshly built kernel panicked at
+the first ifconfig — "Unexpected net trap (0) … panic: net crashed",
+<code>attaching acc0 csr 0</code>.  A third kernel change was missing:
+<code>sys/sys/sys_net.c</code>'s ubdinit[] ACC entry has CSR 0000000; the
+ACC LH-DH/11 sits at 0167600.  (§82's "what changed" list named only the
+two driver files — corrected: three files, five lines.)  Added to the
+script, the patch and the text.</p>
+
+<p><b>The smoke check, twice over.</b>  §83's check matched
+<code>login:</code> in the console scrollback (our own console login!) and
+Ctrl-C'd ncpc before it had connected — so it proved nothing.  Fixed:
+count 'login:' occurrences and wait for a new one.  Then a real connection
+showed that it uses up the V6's "Old Telnet server": in the same V6 boot a
+second connection hangs to the 60 s timeout (V6 console: "Open failure.",
+<code>op=3 st=49 ret=43</code> ENCPINV).  Pre-existing — the old image
+does it too.  A V6 reboot makes it work again, so start.py now has a 6th
+step: after the smoke check, reboot the V6 once more, leaving the fresh
+svrtel for the user's own <code>./ncpc 1</code>.  Verified: <code>make
+start</code> 6 steps, 4m12s → <code>./ncpc 1</code> → login: → root →
+echo USER-NCPC-OK.</p>
+
+<p><b>Verified end to end.</b>  Full build from
+/opt/pidp11/systems/211bsd+/2.11BSD_rq.dsk (~25 min) → make start on the
+built image passed → suite works.  After the test the working image was
+restored (images/bsd211.dsk ← .prebuild); the built one kept as
+images/bsd211.dsk.built-fromsource (not in git).</p>
+
 </body>
 </html>

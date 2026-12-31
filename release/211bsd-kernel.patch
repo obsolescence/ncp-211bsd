@@ -1,0 +1,45 @@
+--- a/sys/netimp/if_imp.c
++++ b/sys/netimp/if_imp.c
+@@ -187,6 +187,7 @@
+ 	if (impprintfs)
+ 		printleader("impinput", ip);
+ #endif
++if (ip->il_mtype == 0 && ip->il_host >= 252) goto drop;
+ 	inq = &impintrq;
+ 
+ 	/* check leader type */
+@@ -625,10 +626,10 @@
+ 	for (i = 0; i < IMP_DROPCNT + 1; i++) { 
+ 		if ((m = m_getclr(M_DONTWAIT, MT_HEADER)) == 0)
+ 			return;
+-		m->m_len = sizeof(struct control_leader);
++		m->m_len = sizeof(struct imp_leader);
+ 		cp = mtod(m, struct control_leader *);
+ 		cp->dl_format = IMP_NFF;
+-                cp->dl_link = i;
++                cp->dl_link = 0;
+                 cp->dl_mtype = IMPTYPE_NOOP;
+ 		IF_PREPEND(&sc->imp_if.if_snd, m);
+ 	}
+--- a/sys/pdpif/if_acc.c
++++ b/sys/pdpif/if_acc.c
+@@ -358,7 +358,7 @@
+ 	 * The next to last parameter is always 0 since using
+ 	 * trailers on the ARPAnet is insane.
+ 	 */
+-	m = if_rubaget(&sc->acc_ifuba, len, 0, &sc->acc_if);
++	m = if_rubaget(&sc->acc_ifuba, len, 0, sc->acc_if);
+ 	if (m == 0)
+ 		goto setup;
+ 	if ((addr->icsr & IN_EOM) == 0) {
+--- a/sys/sys/sys_net.c
++++ b/sys/sys/sys_net.c
+@@ -107,7 +107,7 @@
+ 	{ &ecdriver,	0,0, (caddr_t)0164330 },
+ #endif
+ #if NACC > 0
+-	{ &accdriver,	0,0, (caddr_t)0000000 },
++	{ &accdriver,	0,0, (caddr_t)0167600 },
+ #endif
+ #if NCSS > 0
+ 	{ &cssdriver,	0,0, (caddr_t)0000000 },
