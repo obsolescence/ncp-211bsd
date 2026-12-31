@@ -73,8 +73,19 @@ char **argv;
 		signal(SIGINT, sigint);
 		for (;;) {
 			k = read(0, line, 200);
-			if (k < 1) {
-				/* stdin closed: close the session (tell the parent) */
+			if (k == 0) {
+				/* ^D at an empty line (stdin EOF): send the V6's
+				   end-of-file character down the connection - the
+				   V6 login sees EOF, logs out, and its pty is
+				   released (the next ./ncpc 1 needs it: there is
+				   only one pty, ttyA).  The V6 tty's EOF char is
+				   CEOT = 032 (^Z), not ^D: h/tty.h in the NOSC
+				   sources, #define CEOT 032 */
+				write(c, "\032", 1);
+				continue;
+			}
+			if (k < 0) {
+				/* stdin error: close the session (tell the parent) */
 				kill(pp, 15);
 				exit(0);
 			}

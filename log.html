@@ -2522,5 +2522,41 @@ despite history-limit 50000); it now reads console.log.</p>
 <p>README.md, release/README.md, development/work/testbed/README.md and
 the start.py comments corrected accordingly.</p>
 
+<h2>88. Telnet logout: the V6's EOF character is ^Z not ^D — ncpc now sends it (^D logs out) <span class="date">31 Dec 2026</span></h2>
+
+<p><b>The second ./ncpc 1 after a Ctrl-C'd session fails because the V6 has
+one pty only.</b>  <code>ls /dev</code> on the V6: <code>ptyA</code> and
+<code>ttyA</code> (svrtel's ptys[] "ABCEDFGH" tries A..H, but /dev/ptyB..
+do not exist).  A session ended with Ctrl-C leaves the V6's login (or
+shell) on ttyA alive; the next connection's openpty() fails: "No ptys" /
+"Sorry, no ptys".  On the arpanet-zoo the same V6 image serves login after
+login because the user logs out properly (^D → login exits → ttyA free
+again).</p>
+
+<p><b>Our ncpc could not log out.</b>  It read the console tty in
+canonical mode: a ^D at the prompt was EOF on ncpc's own stdin (read()
+returns 0) → ncpc killed the session ("Terminated"); the ^D never went
+down the connection, so the V6's login on ttyA was never ended.</p>
+
+<p><b>Fix (ncpc.c):</b> on read() == 0 from stdin, send one byte down the
+connection instead of killing: the V6's end-of-file character.  That is
+<b>CEOT = 032 (^Z)</b> in this V6 (nosc-files h/tty.h: <code>#define CEOT
+032 /* ^Z */</code>), not ^D (004): 004 is just a character to the V6 tty
+(it is echoed as ^D and ignored); 032 is t_EOT — the shell's read()
+returns 0 → exit(0) → init's getty prints login: again on the same
+connection.</p>
+
+<p><b>Result:</b> ^D in ncpc now logs out: <code>#</code> → ^D →
+<code>login:</code> (same connection; log in again without reconnecting).
+Ctrl-C still just closes the connection abruptly — use ^D first.</p>
+
+<p><b>Still open:</b> what happens on the V6 side when a connection is
+closed (Ctrl-C → ncpd2 sends CLS): the V6 daemon reacts with
+kw_rdy(id, EDAEIO=49) → svrtel "Open failure." → it re-opens its anyhost
+socket — and a new ./ncpc 1 often then stalls after our ALL (ncpd2 log:
+"str-zero -> all link=2", then the V6 daemon does not answer, #ncw trace
+stops).  Seen after a ^D-logout + Ctrl-C too (the reconnect worked once:
+login: in 2 s).  Not solved.</p>
+
 </body>
 </html>

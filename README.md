@@ -76,7 +76,7 @@ or pick a window and attach in one go:
 
 | task | command | what happens |
 |------|---------|--------------|
-| telnet to the V6 | `./ncpc 1` | `login:` → `root` (no password) → V6 shell (`ls`, `date`, …). **Ctrl-C exits** the telnet client — it closes the NCP connection and gives the 2.11BSD prompt back |
+| telnet to the V6 | `./ncpc 1` | `login:` → `root` (no password) → V6 shell (`ls`, `date`, …). **^D logs out** (V6 shell exits → `login:` again, same connection — you can log in again without reconnecting). **Ctrl-C closes** the connection and gives the 2.11BSD prompt back — log out with ^D first (the V6 has only one pty: ttyA) |
 | FTP to the V6 | `./ftp` | `Username: ftp` → `Password: secret` → `ftp> ls`, `ftp> get /etc/passwd /tmp/pwv6` (get remote local), `ftp> put /tmp/up1 up1` (put local remote), `ftp> bye` |
 | mail to a V6 user | `echo hello | ./sndmsg root` | ends with `256 Mail Delivered`; read it on the V6: `cat /.mail` (the V6 login says "You have mail.") |
 | read the 2.11BSD mailbox | `cat /usr/spool/mail/root` | mail addressed to 2.11BSD `root` |
@@ -100,12 +100,15 @@ first line is `host:userlist:return:` (`BSD211:root::`), the rest is the message
 (With all the V6 daemons running the 16-bit V6 can say `No mem` when you
 start the mailer — it is tight on memory.)
 
-Note: the V6's "Old Telnet server" takes connection after connection, but
-its pty pool is tiny: a `./ncpc 1` right after a session closed with Ctrl-C
-is accepted and answers `Sorry, no ptys` (the previous session's pty is not
-free yet — the arpanet-zoo V6 shows the same "No ptys" lines between
-successful connections).  If a `./ncpc 1` stops answering altogether, or
-the V6 is out of memory (`No mem` on its `ps`), reboot it:
+Note: the V6's "Old Telnet server" takes connection after connection, but it
+has a single pty only (`ptyA`/`ttyA` — `ls /dev` on the V6).  A `./ncpc 1`
+that follows a session closed with Ctrl-C *without logging out first* is
+accepted and answers `Sorry, no ptys` (the V6's login on ttyA is still
+there).  So **log out with ^D before Ctrl-C**: ncpc sends the V6's
+end-of-file character down the connection (it is `CEOT = 032`, ^Z, in this
+V6 — not ^D), the shell exits and `login:` comes back on the same
+connection.  If a `./ncpc 1` stops answering altogether, or the V6 is out of
+memory (`No mem` on its `ps`), reboot it:
 
     python3 development/work/testbed/tb.py down v6; python3 development/work/testbed/tb.py up v6; python3 development/work/testbed/tb.py v6boot
 

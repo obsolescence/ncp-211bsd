@@ -60,7 +60,7 @@ README's **Test drive** section:
 [../README.md#test-drive](../README.md#test-drive).  In short, from the
 2.11BSD console (in `/usr/src`):
 
-    ./ncpc 1          telnet to the V6 at 10.0.0.40 (login: root) - Ctrl-C exits
+    ./ncpc 1          telnet to the V6 at 10.0.0.40 (login: root) - ^D logs out, Ctrl-C closes
     ./ftp             FTP to the V6 (Username: ftp, Password: secret)
     echo hello | ./sndmsg root      mail to a V6 user
     # on the V6: tn 41 1 → login: root → Secret99     (teld → /bin/login)
