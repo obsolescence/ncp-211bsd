@@ -13,7 +13,7 @@ the NCP protocol in **user space** (`ncpd2`, over `AF_IMPLINK` `SOCK_RAW`),
 and write the client programs fresh for 2.11BSD (the V6 NCP source is the
 protocol reference).  See [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 
-## The NCP suite (status 30 Dec 2026)
+## The NCP suite (status 31 Dec 2026)
 
 Everything runs in user space over one daemon on the 2.11BSD side:
 
@@ -52,20 +52,24 @@ What works end to end on the test bed (2.11BSD host 41 ↔ Unix V6 host 40):
   `put` (STOR) against ftpd; **mail in** — `MAIL user` → 350 → text →
   `.` → 256 Mail Delivered, appended to /usr/spool/mail/<user>.
 
-### Usage (2.11BSD console, after boot + imp0 up)
+### Usage (2.11BSD console)
+
+`/etc/rc.local` runs `/usr/src/netstart` at boot (ifconfig imp0 + ncpd2,
+teld, ftpd), so the suite is up after login.  Then:
 
 ```
 cd /usr/src
-./netstart        # ifconfig imp0 + ./ncpd2 & + ./teld &   (see /usr/src/NCP-SUITE)
 ./ncpc 1          # telnet to the V6 at 10.0.0.40 (login: root)
 ./ftp             # FTP to the V6 (ls, get /etc/passwd, put file, ...)
 echo hello | ./sndmsg root    # mail to V6 user root
-./teld &          # then on the V6: tn 41 1 → login: root → password
+# on the V6: tn 41 1 → login: root → password   (teld)
+# on the V6: ftp BSD211 → log → get / put       (ftpd)
 ```
 
 The software lives on the 2.11BSD disk in `/usr/src` (sources:
-`ntel.c`, `ncpd2.c`, `ncpc.c`, `ftp.c`, `sndmsg.c`, `teld.c`, also kept in
-`bsd211-src/` here).
+`ntel.c`, `ncpd2.c`, `ncpc.c`, `ftp.c`, `sndmsg.c`, `teld.c`, `ftpd.c`,
+also kept in `bsd211-src/` here; `/etc/rc.local` copy in
+`bsd211-src/rc.local`).
 
 ## Layout
 
@@ -86,16 +90,14 @@ The software lives on the 2.11BSD disk in `/usr/src` (sources:
 ### Test bed recipe (fresh boot)
 
 ```
-python3 testbed/tb.py up imp1 imp2 v6           # (if not already)
+python3 testbed/tb.py up imp1 imp2 v6
 python3 testbed/tb.py v6boot                    # V6: smalldaemon, ftpsvr, svrtel...
-python3 testbed/tb.py up bsd
-# on the 2.11BSD console:
-login: root
-# ifconfig imp0 10.0.0.41        # queue the 3 NOOPs, imp_state=INIT
-# ifconfig imp0 up
-# (restart IMP 41 so the IMP runs its startup NOOPs + interface-reset)
+python3 testbed/tb.py up bsd                    # rc.local runs netstart (ncpd2+teld+ftpd)
+# on the 2.11BSD console: login: root
 python3 testbed/tb.py down imp2 && python3 testbed/tb.py up imp2
-# then: cd /usr/src; ./ncpd2 &
+#   wait for "imp0: interface reset" on the console (~20 s) - state UP
+python3 testbed/tb.py down v6; python3 testbed/tb.py up v6; python3 testbed/tb.py v6boot
+# then on the 2.11BSD: cd /usr/src; ./ncpc 1   → login:  (the V6 is fresh)
 ```
 
 Notes: `ifconfig imp0 10.0.0.41` alone does not set UP — a second
@@ -128,7 +130,6 @@ to finish and check `/unix` `/netnix` sizes (an interrupted install once left
 
 ## Next
 
-- start `ncpd2`, `teld` and `ftpd` from /etc/rc at boot (netstart does them);
-- smaller things: ASCII CRLF translation in ftpd, LIST/STAT for the V6 client;
+- smaller things: LIST/STAT from the V6 client (its userftp has no LIST);
 - the AF_UNIX fd protocol is our own (not the V6 /dev/net); the stock V6
   network programs are not used.
