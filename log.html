@@ -2705,5 +2705,13 @@ prompt ...”, “Unix V6: boot sequence ...”, “ready - the test bed is up�
 Measured in the pty harness: view up 1.7 s after start, ready at 92 s,
 TAB → <code>ls</code> → Ctrl-Q → exit 0.</p>
 
+<p><b>Panes.</b> The three areas are separated with lines: a <code>|</code>
+column between the two consoles (on every row, titles included) and a
+<code>-+-</code> rule between the consoles and the bottom strip.
+(The V6 console stream of “IMP:HH Ldr format” / “#hhbad …” is the 3050
+IMP’s own statistics reports to the nonexistent NCC IMP 5, falling back to
+the other IMP; the V6 NCP driver rejects their fake-host leader — harmless,
+the 2.11BSD driver filters il_host ≥ 252.)</p>
+
 </body>
 </html>

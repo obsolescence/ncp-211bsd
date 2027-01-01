@@ -315,15 +315,17 @@ HINTS = [
 def _draw(scr, bed, focus, status=''):
     h, w = scr.getmaxyx()
     scr.erase()
-    nh = h - len(HINTS) - 2                    # pane area (incl. title line)
-    if nh < 3:
+    nh = h - len(HINTS) - 2                    # the console panes: rows 0..nh-1
+    if nh < 3 or w < 24:
         scr.addstr(0, 0, 'terminal too small - enlarge the window')
         scr.refresh()
         return
-    half = w // 2
+    mid = w // 2                               # the divider column
+    lw = mid                                   # left pane:  cols 0..mid-1
+    rx0 = mid + 1                              # right pane: cols mid+1..w-1
+    rw = w - rx0
     for i, name in enumerate(('v6', 'bsd')):
-        x0 = i * half
-        pw = half if i == 0 else w - half
+        x0, pw = (0, lw) if i == 0 else (rx0, rw)
         title = ' Unix V6 ' if name == 'v6' else ' 2.11BSD '
         if name == focus:
             title += '(keyboard) '
@@ -333,7 +335,9 @@ def _draw(scr, bed, focus, status=''):
         for r, line in enumerate(n.screen.lines()[:nh - 1]):
             if line:
                 scr.addnstr(1 + r, x0, line, pw - 1)
-    scr.addnstr(nh, 0, '-' * (w - 1), w - 1)
+    for y in range(nh):                        # the vertical divider
+        scr.addnstr(y, mid, '|', 1)
+    scr.addnstr(nh, 0, '-' * mid + '+' + '-' * (w - mid - 1), w - 1)
     scr.addnstr(nh + 1, 0, (' ' + status)[:w - 1], w - 1, curses.A_BOLD)
     for i, text in enumerate(HINTS):
         scr.addnstr(nh + 2 + i, 0, text[:w - 1], w - 1)
