@@ -170,15 +170,22 @@ copy in `development/work/bsd211-src/rc.local`).
 `tui.run()` (`development/work/testbed/tui.py`) starts the simulators
 on ptys and does the cold start that used to be typed by hand:
 
-  1. imp1, imp2, imp5, v6, bsd start; the 2.11BSD boots (its `/etc/rc.local`
-     runs `/usr/src/netstart`: ifconfig imp0 + ncpd2, teld, ftpd)
-  2. login root → `cd /usr/src`; the boot-time ifconfig brings imp0 up by
-     itself — the console shows “imp0: interface reset” (the IMP answers
-     the host NOOPs).  No IMP restart needed; if the line is missing,
-     IMP 41 is restarted as a fallback
+  1. the simulators (imp1, imp2, imp5, v6, bsd) start and the two-pane view
+     is up at once — Unix V6 left, 2.11BSD right — you watch both machines
+     boot (the status line above the hints says what the script is doing)
+  2. the 2.11BSD boots (its `/etc/rc.local` runs `/usr/src/netstart`:
+     ifconfig imp0 + ncpd2, teld, ftpd); login root → `cd /usr/src`; the
+     boot-time ifconfig brings imp0 up by itself — the console shows
+     “imp0: interface reset” (the IMP answers the host NOOPs).  No IMP
+     restart needed; if the line is missing, IMP 41 is restarted as a
+     fallback
   3. the Unix V6 boots (`rlnew`) and starts smalldaemon, ftpsvr, svrtel,
-     srvrtelnet
-  4. the two consoles are drawn — Unix V6 left, 2.11BSD right
+     srvrtelnet; the status line then reads “ready - the test bed is up”
+
+The V6 pane shows the simulator's `RL0: ... skipping autosizing` note from
+the start (a raw disk image, not a SIMH container) and then waits at its
+`!` prompt for about a minute while the 2.11BSD finishes its boot — that
+is the normal cold start, ~90 s in all.
 
 The bed uses UDP ports 32040–32241 on the loopback; if they are held by an
 older run the simulators print “Can't open Datagram socket” and the IMP
