@@ -31,9 +31,12 @@ https://obsolescence.dev/pidp11/:
     ncp-unix-v6.gzip ->  v6.dsk       10 MB: the Unix V6 host disk
                                       (from ncp-unix-v6; hnames: V6=40, BSD211=41)
 
-The sha256 of the *decompressed* image is recorded in `images.txt`.  If the
-downloaded image differs, the setup script warns (the image on the server is
-probably newer than this repo copy) and carries on — it is not an error.
+The sha256 of the *decompressed* image is recorded in `images.txt`.  If a
+downloaded image differs the setup script warns (the image on the server is
+probably newer than this repo copy) and carries on — it is not an error.  If
+a local `images/` file does not match its sha256 it is downloaded again: the
+`images/` files are the pristine downloads — the simulators only ever write
+to copies (`run/<node>/`, made fresh by every `make start`).
 
 ## Build the disk image yourself
 
@@ -72,13 +75,17 @@ README's **Test drive** section:
 The test bed puts a Unix V6 host (#40) and the 2.11BSD host (#41) behind two
 simulated H316 IMPs on this machine (UDP loopback).
 
-`make start` does the cold start for you (start.py → tui.py): the four
-simulators come up on ptys, the 2.11BSD is logged in as root — its boot-time
-ifconfig brings imp0 up by itself (the IMP answers the host NOOPs, "imp0:
-interface reset"; no IMP restart needed) — and the Unix V6 boots last.
+`make start` does the cold start for you (start.py → tui.py): the simulators
+come up on ptys, the Unix V6 boots first (its login prompt is there within
+seconds), then the 2.11BSD is logged in as root — its boot-time ifconfig
+brings imp0 up by itself (the IMP answers the host NOOPs, "imp0: interface
+reset"; no IMP restart needed) — and the Unix V6 starts its NCP daemons.
 Then the two consoles are shown side by side: Unix V6 left, 2.11BSD right.
-**TAB** switches the keyboard between them, **Ctrl-Q** stops the test bed
-(`make stop` / `make status` work from another terminal too).  No tmux.
+Every start runs off a fresh copy of the downloaded disk images
+(`images/*.dsk` → `run/<node>/`), so the demo always begins from the same
+clean state.  **TAB** switches the keyboard between them, **Ctrl-Q** stops
+the test bed (`make stop` / `make status` work from another terminal too).
+No tmux.
 
 If the console shows no "imp0: interface reset" after boot (imp0 not UP),
 start again: `make stop; make start`.

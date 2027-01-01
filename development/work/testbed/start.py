@@ -5,15 +5,19 @@
 
 The cold start (log §87, §91, §92):
 
-  1. the simulators come up (imp1, imp2, imp5, v6, bsd), each on its own pty
-  2. the 2.11BSD boots (its /etc/rc.local starts ncpd2, teld, ftpd) and is
+  1. `make start` copies the downloaded disk images (images/*.dsk) to
+     run/<node>/ - the simulators only write to those copies - and the
+     simulators come up (imp1, imp2, imp5, v6, bsd), each on its own pty
+  2. the Unix V6 boots first (rlnew, root): its shell prompt is there
+     within a few seconds
+  3. the 2.11BSD boots (its /etc/rc.local starts ncpd2, teld, ftpd) and is
      logged in as root; its netstart ifconfig brings imp0 up by itself:
      the IMP answers the host NOOPs ("imp0: interface reset"), no IMP
      restart needed (if the line is missing, IMP 41 is restarted as a
      fallback)
-  3. the Unix V6 boots and starts its NCP daemons (smalldaemon, ftpsvr,
-     svrtel, srvrtelnet)
-  4. the two consoles are shown side by side: Unix V6 (left), 2.11BSD (right)
+  4. the Unix V6 starts its NCP daemons (smalldaemon, ftpsvr, svrtel,
+     srvrtelnet)
+  5. the two consoles are shown side by side: Unix V6 (left), 2.11BSD (right)
 
 In the view:
 

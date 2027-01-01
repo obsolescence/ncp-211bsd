@@ -113,9 +113,16 @@ def get_images():
     for row in read_manifest():
         path = os.path.join(IMAGES, row['file'])
         if os.path.exists(path):
-            print('  %s: already present' % row['file'])
-            check_sha(path, row)
-            continue
+            if sha256_file(path) == row['sha']:
+                print('  %s: already present, sha256 matches release/images.txt (%s)'
+                      % (row['file'], row['date']))
+                continue
+            # the images/ file is the downloaded original - the simulators
+            # only ever write to a copy (run/<node>/).  A local image that
+            # does not match the manifest is stale (an older working disk)
+            # or has been modified: fetch it again.
+            print('  %s: local image does not match release/images.txt - downloading it again'
+                  % row['file'])
         tmp = os.path.join(IMAGES, row['archive'])
         if not download(URL_BASE + row['archive'], tmp):
             ok = False
@@ -219,11 +226,8 @@ def main():
     print('ncp-211bsd - test bed setup')
     print()
     if not have('tmux'):
-        print('WARNING: tmux is not installed!')
-        print('  The test bed runs its consoles inside tmux - you need it for "make start".')
-        print('  Install it, e.g.:  sudo apt install tmux    (Debian/Ubuntu)')
-        print('                     sudo dnf install tmux    (Fedora)')
-        print('                     sudo pacman -S tmux      (Arch)')
+        print('note: tmux is not installed - only the tb.py debugging launcher')
+        print('      uses it; `make start` does not need it.')
         print()
     img = get_images()
     print()

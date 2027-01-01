@@ -2742,5 +2742,106 @@ to leave a telnet session: <code>./ncpc 1</code> — log out with ^D, then
 Ctrl-C closes the connection; <code>tn 41 1</code> — ^D logs out,
 Ctrl-\ quits tn.</p>
 
+
+<h2>94. A clean start every time: quiet simulators, V6 first, a fresh copy of the disk images <span class="date">1 Jan 2027</span></h2>
+
+<p><b>The "disk complaints" at the start were SIMH INFO lines, not errors.</b>
+At attach time the V6 pane printed</p>
+
+<pre>
+%SIM-INFO: RL0: Amount of data in use in disk container '.../v6.dsk' cannot be determined, skipping autosizing
+</pre>
+
+<p>— sim_disk.c:3195: for a raw image whose file system simh does not know
+it cannot tell how much is "in use", says so and skips its autosizing.
+Harmless.  The 2.11BSD pane printed an 11-line block starting with
+<code>Device auto configuration is now disabled.  Explicitly setting any
+address or vector value ...</code> — the message <code>set_autocon()</code>
+(pdp11_io_lib.c) prints the first time a device address or vector is set
+explicitly: our <code>set dz vector=310</code>.  That line is needed —
+simh's autoconfiguration would give the DZ vector 300 (<code>show dz</code>),
+while the 2.11BSD kernel has its dz at vector 310.  And on both machines
+<code>Disabling XQ</code> (pdp11_cpumod.c <code>cpu_set_bus()</code>: 11/45
+and 11/70 are Unibus, XQ is a Qbus device).  <b>Fix:</b> <code>set
+quiet</code> in both .ini files suppresses every SCPE_OK
+<code>sim_messagef</code> line (all the %SIM-INFO output; errors are still
+shown) and <code>set xq disabled</code> before <code>set cpu</code> removes
+the XQ line.  After that the panes show just the simulator banner, then
+the machine booting.</p>
+
+<p><b>The V6 was never slow.</b>  Measured on a copy of the downloaded
+v6.dsk: <code>!</code> → <code>rlnew</code> → <code>login:</code> in 1.3 s,
+login root → <code>#</code> in 1.5 s.  It sat at the <code>!</code> prompt
+for ~75 s because the old cold start waited for the 2.11BSD login first
+(the §87 "V6 boots last" order).  The slow part was the 2.11BSD: 66–77 s
+from the downloaded image, of which ~35–40 s was fsck of
+<code>/dev/rra0g</code> (12934 files).  Its file systems were dirty: the
+2.11BSD clean flag (Billquist patch 456) lets <code>fsck -p</code> skip a
+clean file system ("file system is clean; not checking"), but the
+simulators are killed by Ctrl-Q and the uploaded image was itself left
+after an unclean stop.  Measured: with the clean flag set on all three
+file systems (single-user <code>fsck -p -t /sc /dev/rra0g</code>, dev/rra0h,
+/dev/ra0a, then <code>halt</code>) the 2.11BSD login prompt comes at 18 s
+("file system is clean; not checking" x3, no root-fsck reboot); with only
+/usr and /home clean 35.9 s (root dirty → its fsck fixes something → the
+automatic reboot); dirty 66.5 s.</p>
+
+<p><b>The clean copy.</b>  <code>make start</code> (tui.run) copies
+<code>images/v6.dsk</code> → <code>run/v6/v6.dsk</code> and
+<code>images/bsd211.dsk</code> → <code>run/bsd/bsd211.dsk</code>
+(<code>tb.fresh_image()</code>) before the simulators start; the .ini files
+attach the run/ copies.  <code>images/</code> is never written by a
+simulator — every start begins from the same downloaded, sha-checked
+image, no state, no fsck dirt, no corruption carried over.  setup.py now
+downloads an images/ file again when its sha256 no longer matches
+release/images.txt (before: "already present" + warning).  tb.py's
+tmux debugging launcher uses the run/ copy if there is one (an edited
+disk survives a down/up).</p>
+
+<p><b>V6 first; wait for imp0.</b>  cold_start order is now: V6 boot to its
+<code>#</code> prompt (~4 s), then the 2.11BSD login and the rest.  With the
+18 s boot the "imp0: interface reset" line no longer arrives before the
+login — measured 5.9 s after it — so the script waits up to 30 s for it
+before the IMP 41 restart fallback.  The V6 daemon readiness is read from
+console.log: the daemons' "New Telnet server: Awaiting connection" lines
+get interleaved/garbled on the busy console ("New Telnet servear: ...")
+while the V6 kernel streams its #ncw lines — the old screen match for
+"Awaiting connection" failed, and a text match gave a 60 s timeout in some
+runs (ready at 97 s instead of 37 s).  The check now counts the kernel's
+atomic '#ncw op=1' (kw setup) lines: three more after the three daemon
+commands = all three daemons opened /dev/net.</p>
+
+<p><b>make stop.</b>  SIMH catches SIGTERM (scp.c int_handler: it returns
+to the <code>sim&gt;</code> prompt and the process stays).  So tui.py stop
+(SIGTERM only) left the simulators alive, ports held.  Fix: SIGTERM, up to
+1 s, then SIGKILL; <code>_alive()</code> treats a zombie as dead; the UI
+loop exits when all its simulator fds close (make stop from another
+terminal); Bed.stop() waits 0.5 s then kills (Ctrl-Q used to spend 3 s per
+simulator in the wait(3) timeout).</p>
+
+<p><b>A new 2.11BSD image.</b>  The uploaded ncp-211bsd.gzip was stale: it
+predates the §88 ncpc ^D fix — its /usr/src/ncpc.c still has
+<code>if (k &lt; 1) kill(pp,15)</code>, so ^D in <code>./ncpc 1</code> gave
+"Terminated" instead of logging out.  Rebuilt with build_image.py from the
+stock 2.11BSD_rq.dsk (patch 482) + the current sources (kernel NCP211 with
+-DIMP, NDE/NETHER 0, the if_imp.c / if_acc.c / sys_net.c edits, the suite
+in /usr/src, rc.local, root password Secret99; 9.5 min), then clean-marked
+(single-user fsck -p of the three file systems, halt) and uploaded as
+obsolescence.dev/pidp11/ncp-211bsd.gzip (47,451,602 bytes; sha256 of the
+decompressed image 2449cc93d552bbcb277dbe66da73e2643f7c8f43e040eee98782b1144104de8c).
+release/images.txt updated.  build_image.py now builds on the run/ copy
+and copies it back to --out.</p>
+
+<p><b>Measured after all this</b> (harness, fresh copies of the downloaded
+images): view up 1.7 s; V6 shell prompt 4.4 s; 2.11BSD login prompt 19.2 s
+(login done 20 s); "imp0: interface reset" 25.6 s; V6 daemons up 37.8 s =
+"ready - the test bed is up"; <code>./ncpc 1</code> → <code>login:</code>
+1 s, root → shell, echo OK, ^D → <code>login:</code> again on the same
+connection.  Total 37.8 s (was 89–98 s).</p>
+
+<p><b>Still open (cosmetic):</b> the V6 console still streams its kernel
+#ncw ... debug lines while smalldaemon resets the interface (the
+instrumented V6 kernel on the v6 disk) — harmless, pre-existing.</p>
+
 </body>
 </html>

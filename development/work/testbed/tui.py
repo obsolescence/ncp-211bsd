@@ -140,9 +140,13 @@ class Bed:
         if n.proc is not None and n.proc.poll() is None:
             n.proc.terminate()
             try:
-                n.proc.wait(3)
+                n.proc.wait(0.2)       # simh catches SIGTERM: then kill
             except subprocess.TimeoutExpired:
                 n.proc.kill()
+                try:
+                    n.proc.wait(3)
+                except subprocess.TimeoutExpired:
+                    pass
         n.proc = None
         if n.logf is not None:
             n.logf.close()
@@ -237,6 +241,19 @@ def cold_start(bed, state):
     It yields while it waits; the UI loop advances it (next()), so the two
     consoles are on screen from the first second - the boot is visible.
     """
+    # Unix V6 first: it boots in a couple of seconds, so its login prompt
+    # is there almost at once.  The 2.11BSD boot is the slow part (~20 s
+    # with a clean disk copy, ~70 s when its /usr file system is dirty).
+    state['status'] = 'Unix V6: boot sequence ...'
+    if not (yield from _wait(bed, 'v6', r'!', 120)):
+        raise ColdStartError('the V6 never showed its boot prompt')
+    bed.send('v6', 'rlnew\r')
+    if not (yield from _wait(bed, 'v6', r'login:', 120)):
+        raise ColdStartError('the V6 never reached the login prompt')
+    bed.send('v6', 'root\r')
+    if not (yield from _wait(bed, 'v6', r'(?m)^#\s*$', 60)):
+        raise ColdStartError('the V6 root login did not succeed')
+
     state['status'] = '2.11BSD boot: waiting for its login prompt ...'
     if not (yield from _wait(bed, 'bsd', r'login:', 300)):
         raise ColdStartError('the 2.11BSD never reached the login prompt')
@@ -252,33 +269,36 @@ def cold_start(bed, state):
 
     # imp0 comes up by itself at boot: netstart's ifconfig sends the
     # host NOOPs and the H316 answers with its 3 NOOPs + type 10
-    # ("imp0: interface reset").  Only if that line is missing, fall
-    # back to restarting IMP 41 (the old behaviour).
-    if 'imp0: interface reset' not in bed.logtext('bsd'):
-        state['status'] = 'no boot-time "imp0: interface reset" - restarting IMP 41 (fallback) ...'
+    # ("imp0: interface reset").  With a clean disk the 2.11BSD boots in
+    # ~20 s and the line arrives a few seconds after the login - wait for
+    # it; only when it stays missing, restart IMP 41 (the old fallback).
+    if not (yield from _wait_log(bed, 'bsd', 'imp0: interface reset', 0, 30)):
+        state['status'] = 'no "imp0: interface reset" - restarting IMP 41 (fallback) ...'
         n0 = bed.logtext('bsd').count('imp0: interface reset')
         bed.restart('imp2')
         if not (yield from _wait_log(bed, 'bsd', 'imp0: interface reset', n0, 180)):
             state['status'] = 'WARNING: no "imp0: interface reset" seen - the IMP may be down; continuing'
 
-    state['status'] = 'Unix V6: boot sequence ...'
-    if not (yield from _wait(bed, 'v6', r'!', 120)):
-        raise ColdStartError('the V6 never showed its boot prompt')
-    bed.send('v6', 'rlnew\r')
-    if not (yield from _wait(bed, 'v6', r'login:', 120)):
-        raise ColdStartError('the V6 never reached the login prompt')
-    bed.send('v6', 'root\r')
-    if not (yield from _wait(bed, 'v6', r'(?m)^#\s*$', 60)):
-        raise ColdStartError('the V6 root login did not succeed')
+    state['status'] = 'Unix V6: starting its NCP daemons ...'
     bed.send('v6', '/usr/net/etc/smalldaemon &\r')
     n0 = bed.logtext('v6').count('Daemon process number')
     yield from _wait_log(bed, 'v6', 'Daemon process number', n0, 120)
     bed.send('v6', '/usr/net/etc/ftpsvr &\r')
     bed.send('v6', '/usr/net/etc/svrtel &\r')
     bed.send('v6', '/usr/net/etc/srvrtelnet &\r')
-    yield from _pause(1)
-    if not (yield from _wait(bed, 'v6', r'Awaiting connection', 60)):
-        state['status'] = 'WARNING: the V6 svrtel did not report "Awaiting connection" - continuing'
+    # The V6 kernel prints #ncw lines around the daemon messages, and the
+    # daemons' own "New Telnet server: Awaiting connection" lines get
+    # interleaved/garbled on the busy console ("New Telnet servear: ...") -
+    # do not match that text.  Each daemon opens /dev/net and the kernel's
+    # '#ncw op=1' (kw setup) lines, atomic printfs, count them: wait for
+    # three more of those.
+    n0 = bed.logtext('v6').count('#ncw op=1')
+    end = time.time() + 30
+    while bed.logtext('v6').count('#ncw op=1') < n0 + 3:
+        if time.time() >= end:
+            state['status'] = 'WARNING: the V6 daemons did not all report - continuing'
+            break
+        yield
     state['status'] = 'ready - the test bed is up'
 
 
@@ -287,6 +307,8 @@ def run():
     start runs inside the UI loop (generator cold_start), so the boot of
     both machines is visible while it happens."""
     tb.gen(verbose=False)
+    for name in tb.ORDER:              # fresh copies of the downloaded images
+        tb.fresh_image(name)
     bed = Bed()
     try:
         for name in tb.ORDER:
@@ -359,6 +381,8 @@ def ui(bed):
         gen = cold_start(bed, state)
         while True:
             bed.pump(0.02)
+            if all(n.fd < 0 for n in bed.nodes.values()):
+                break                      # every simulator is gone (make stop)
             _draw(scr, bed, focus, state['status'])
             if gen is not None:
                 try:
@@ -396,9 +420,15 @@ def _pid(name):
 def _alive(pid):
     try:
         os.kill(pid, 0)
-        return True
     except OSError:
         return False
+    try:                                  # a zombie is not alive
+        with open('/proc/%d/stat' % pid) as f:
+            if f.read().rsplit(')', 1)[1].split()[0] == 'Z':
+                return False
+    except (OSError, IndexError):
+        pass
+    return True
 
 
 def any_running():
@@ -413,6 +443,18 @@ def stop():
                 os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
+            # simh catches SIGTERM (it drops to its sim> prompt and stays) -
+            # give it a moment, then kill it
+            for _ in range(10):
+                time.sleep(0.1)
+                if not _alive(pid):
+                    break
+            else:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                time.sleep(0.2)
             print('%s: stopped' % name)
         else:
             print('%s: not running' % name)

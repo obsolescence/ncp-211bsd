@@ -34,6 +34,9 @@ workshop (sources, tools) is under [`development/`](development/).
 Needs `python3`, a C compiler and `make` — no tmux.
 The first `make` takes a few minutes (downloads ≈50 MB of disk images + the
 open-simh source, builds `pdp11-imp` and `h316`); later runs do nothing.
+`make start` copies the downloaded disk images to `run/<node>/` first and
+boots those copies, so every start begins from the same clean state (the
+`images/` files are never written).
 In the view: **TAB** switches the keyboard between the two consoles,
 **Ctrl-Q** stops the test bed.  The 2.11BSD console is in `/usr/src` as
 root — type `./ncpc 1` there → the V6 `login:`.
@@ -172,24 +175,41 @@ on ptys and does the cold start that used to be typed by hand:
 
   1. the simulators (imp1, imp2, imp5, v6, bsd) start and the two-pane view
      is up at once — Unix V6 left, 2.11BSD right — you watch both machines
-     boot (the status line above the hints says what the script is doing)
-  2. the 2.11BSD boots (its `/etc/rc.local` runs `/usr/src/netstart`:
+     boot (the status line above the hints says what the script is doing);
+     `make start` first copies the downloaded disk images (`images/*.dsk`)
+     to `run/<node>/` — the simulators only ever write to those copies
+  2. the Unix V6 boots first (`rlnew`, log in as root) — its shell prompt
+     is there within a few seconds
+  3. the 2.11BSD boots (its `/etc/rc.local` runs `/usr/src/netstart`:
      ifconfig imp0 + ncpd2, teld, ftpd); login root → `cd /usr/src`; the
      boot-time ifconfig brings imp0 up by itself — the console shows
-     “imp0: interface reset” (the IMP answers the host NOOPs).  No IMP
-     restart needed; if the line is missing, IMP 41 is restarted as a
-     fallback
-  3. the Unix V6 boots (`rlnew`) and starts smalldaemon, ftpsvr, svrtel,
-     srvrtelnet; the status line then reads “ready - the test bed is up”
+     “imp0: interface reset” (the IMP answers the host NOOPs; with the
+     short boot it can arrive a few seconds after the login, the script
+     waits for it).  No IMP restart needed; if the line stays missing,
+     IMP 41 is restarted as a fallback
+  4. the Unix V6 starts smalldaemon, ftpsvr, svrtel, srvrtelnet; the
+     status line then reads “ready - the test bed is up”
 
-The V6 pane shows the simulator's `RL0: ... skipping autosizing` note from
-the start (a raw disk image, not a SIMH container) and then waits at its
-`!` prompt for about a minute while the 2.11BSD finishes its boot — that
-is the normal cold start, ~90 s in all.
+The 2.11BSD boots from a fresh copy of the downloaded image every time:
+the `images/` files are never written, so the state an earlier run leaves
+behind (Ctrl-Q kills the simulators like pulling the plug — the file
+systems are left dirty) never carries over.  With a clean image the
+2.11BSD reaches its login prompt in ~20 s (fsck skips the three clean file
+systems); a dirty image costs ~40 s extra for a full fsck of `/usr`.  The
+whole cold start is ~40 s.
+
+The simulator start-up chatter is off: `set quiet` in the .ini files
+suppresses SIMH's `%SIM-INFO` lines (the RL0 autosize note, and the
+`Device auto configuration is now disabled ...` block that
+`set dz vector=310` used to print) and `set xq disabled` the
+`Disabling XQ` line — the panes show just the simulator banner, then the
+machine booting.
 
 The bed uses UDP ports 32040–32241 on the loopback; if they are held by an
 older run the simulators print “Can't open Datagram socket” and the IMP
-links stay dead — `make status`, `make stop`, `make start`.
+links stay dead — `make status`, `make stop`, `make start`.  (`make stop`
+kills the simulators — SIMH catches SIGTERM and would otherwise stay at
+its `sim>` prompt.)
 
 Notes: `ifconfig imp0 10.0.0.41` alone does not set UP — a second
 `ifconfig imp0 up` does.  If `ping 10.0.0.40` says “Network is down”

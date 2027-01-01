@@ -149,6 +149,8 @@ def main():
     say('  copied (%.0f MB)' % (os.path.getsize(a.out) / 1e6))
 
     tb.gen(verbose=False)
+    os.makedirs(os.path.join(tb.RUN, 'bsd'), exist_ok=True)
+    shutil.copyfile(a.out, os.path.join(tb.RUN, 'bsd', 'bsd211.dsk'))
     tb.up(['bsd'])
     say('booting the stock 2.11BSD ...')
     if tb.wait_for('bsd', r'login:', timeout=600) is None:
@@ -225,6 +227,9 @@ def main():
     run('sync')
     time.sleep(1)
     tb.down(['bsd'])
+    # the simulator worked on run/bsd/bsd211.dsk (a copy of the image) - the
+    # built disk is the run copy
+    shutil.copyfile(os.path.join(tb.RUN, 'bsd', 'bsd211.dsk'), a.out)
     say('')
     say('done: %s' % a.out)
     say('  boot it with:   make start')

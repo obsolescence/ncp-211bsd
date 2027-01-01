@@ -31,6 +31,7 @@ import argparse
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -138,10 +139,12 @@ def v6_ini():
     return '\n'.join([
         '; NCP-211BSD test bed -- Unix V6 host, IMP %d host %d (host number %d)'
         % (imp, HOSTS['v6']['host'], HOSTS['v6']['host'] * 64 + imp),
+        'set quiet',
+        'set xq disabled',
         'set cpu 11/45',
         'set cpu idle',
         'set rl0 rl02',
-        'att rl0 %s' % os.path.join(IMAGES, 'v6.dsk'),
+        'att rl0 %s' % os.path.join(RUN, 'v6', 'v6.dsk'),
         'set imp enabled',
         'att imp %d:127.0.0.1:%d' % (p_host_imp(imp), p_imp_host(imp)),
         'd sr 1',
@@ -154,6 +157,8 @@ def bsd_ini():
     return '\n'.join([
         '; NCP-211BSD test bed -- 2.11BSD host, IMP %d host %d (host number %d)'
         % (imp, HOSTS['bsd']['host'], HOSTS['bsd']['host'] * 64 + imp),
+        'set quiet',
+        'set xq disabled',
         'set cpu 11/70 4096K fpp idle',
         'set clk 60hz',
         'set tto 8b',
@@ -164,11 +169,37 @@ def bsd_ini():
         'set dz vector=310',
         'set rq enabled',
         'set rq0 rauser=1000',
-        'att rq0 %s' % os.path.join(IMAGES, 'bsd211.dsk'),
+        'att rq0 %s' % os.path.join(RUN, 'bsd', 'bsd211.dsk'),
         'set imp enabled',
         'att imp %d:127.0.0.1:%d' % (p_host_imp(imp), p_imp_host(imp)),
         'boot rq0',
     ]) + '\n'
+
+
+# host node -> its disk image file in images/ (the downloaded, never written
+# image) - the simulators attach a fresh COPY of it in run/<node>/
+HOST_IMAGE = {'v6': 'v6.dsk', 'bsd': 'bsd211.dsk'}
+
+
+def fresh_image(name):
+    """Copy the downloaded image images/<file> to run/<name>/<file>.
+
+    The simulators write to the run/ copy only; the images/ file stays the
+    downloaded, sha-verified original.  `make start` (tui.run) calls this for
+    every host on every start, so the demo always boots a clean copy - the
+    state left behind by earlier runs (or by a Ctrl-Q, which kills the
+    simulators like pulling the plug: fs dirty, fsck at the next boot) never
+    carries over.
+    """
+    f = HOST_IMAGE.get(name)
+    if not f:
+        return
+    src = os.path.join(IMAGES, f)
+    dst = os.path.join(RUN, name, f)
+    if not os.path.exists(src):
+        return
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copyfile(src, dst)
 
 
 def node_ini(name):
@@ -229,6 +260,11 @@ def up(names, wait=0.4):
         if window_exists(name):
             print('%s: already running' % name)
             continue
+        # the tmux debugging launcher: use the run/ copy if there is one
+        # (an edited disk survives a down/up); make start always refreshes it
+        f = HOST_IMAGE.get(name)
+        if f and not os.path.exists(os.path.join(RUN, name, f)):
+            fresh_image(name)
         d = _nodedir(name)
         cmd = node_cmd(name)
         if not session_up():
