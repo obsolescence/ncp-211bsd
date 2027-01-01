@@ -2575,5 +2575,37 @@ login: in 2 s).  Not solved.</p>
 
 <p><strong>Caveat before writing anything:</strong> not yet certain the stuck socket is in ss_c2cw.  Two observations don't fit the simple story: after our ALL the daemon sends nothing at all (not even an ERR — hr_all would hw_err on a non-ss_open match), and one reconnect did succeed once.  First step: reproduce the stall and read sockets[] in the live V6 (simh examine, as §44 did for proc[]/pty[]) to see which state/host/link the stale socket holds, and whether the missing link is the kernel's si_close.  Then option 1 (if a timeout state) or 2/3.</p>
 
+<h2>90. Summary: when the stall can bite, the workaround of the moment, and why we leave it <span class="date">31 Dec 2026</span></h2>
+
+<p><strong>When it can cause a problem.</strong> On our 2.11BSD test bed:
+when a telnet session to the V6 is closed from the 2.11BSD side — Ctrl-C in
+./ncpc, or any abrupt end of the connection (ncpd2 sends the CLS) — the
+V6's NCP daemon is left in a state where the next connection's RFC exchange
+stalls after our ALL ("str-zero -&gt; all link=2", then the V6 says
+nothing).  ./ncpc 1 then hangs until the V6 is rebooted; an IMP 41 reset
+does not help.  If the visitor closed without logging out there is a
+second effect: the V6's login/shell stays on ttyA (its only pty) and the
+next connection gets "Sorry, no ptys".  In short: one abruptly closed
+session can make the V6's telnet unreachable from the Arpanet until the V6
+is rebooted.</p>
+
+<p><strong>The solution at the moment, with the right control codes.</strong>
+Log out before closing: at the V6 shell press <b>Ctrl-D</b>.  The V6 tty's
+EOF character is <b>032 (^Z, Ctrl-Z)</b> — h/tty.h <code>#define CEOT 032
+/* ^Z */</code> — not ^D, so ncpc sends 032 down the connection when its
+own stdin sees ^D (since 556a1e9).  The V6 shell exits and getty prints
+<code>login:</code> again <em>on the same connection</em>; log in again
+(root, no password).  Do not press Ctrl-C and start a new ./ncpc 1: that
+closes the connection and leaves the daemon stuck.  (Ctrl-C stays the way
+to abort a hanging ./ncpc 1.)</p>
+
+<p><strong>Why we leave it at that.</strong> We believe this is an authentic
+bug on the V6 side — the NOSC NCP daemon's socket state machine (a socket
+stuck after a remote CLS; §89) — not on the 2.11BSD side.  On the
+arpanet-zoo in practice it does not cause issues (visitors log out properly
+and the V6 serves login after login), so we leave the V6 as it is for now;
+the possible V6-side fixes are the possibilities listed in §89 (timeout for
+the stuck state, freeing a stale socket on a new RFC, …), for later.</p>
+
 </body>
 </html>
