@@ -7,15 +7,22 @@ Topology (everything on this machine, over UDP):
       IMP 40 host 0, #40               IMP 41 host 0, #41
             |                                 |
          IMP 40  <--- modem line 1 --->   IMP 41
+                                              |
+                                        modem line 2
+                                              |
+                                           IMP 5     (the NCC's IMP, no host)
 
   imp1  H316 IMP 40 (Open SIMH h316)     host link hi1 -> v6, mi1 -> imp2
   imp2  H316 IMP 41 (Open SIMH h316)     host link hi1 -> bsd (long-leader
-                                          conversion on), mi1 -> imp1
+                                          conversion on), mi1 -> imp1, mi2 -> imp5
+  imp5  H316 IMP 5 (the NCC's IMP)       mi1 -> imp2 (the 3050 reports go here
+                                          instead of falling back to IMP 40/41)
   v6    Unix V6 + NOSC/Illinois NCP      pdp11-imp, RL02 disk images/v6.dsk
   bsd   2.11BSD                          pdp11-imp, RA disk images/bsd211.dsk
 
 Each node runs in a tmux window (session 'tb', socket testbed/run/tb.sock);
 `tb.py tail NODE` reads the window, `tb.py send NODE TEXT` types into it.
+(`make start` uses tui.py instead - the simulators on ptys, two panes.)
 
 Usage: tb.py gen | up [NODE...] | down [NODE...] | status | tail NODE [-n N]
        tb.py send NODE TEXT | console [NODE] | log NODE [N]
@@ -39,19 +46,25 @@ SESSION = 'tb'
 
 V6_IMP, V6_HOST = 40, 0          # z6 host: address = host*64 + imp = 40
 BSD_IMP, BSD_HOST = 41, 0        # 2.11BSD host: address 41; AF_INET form 12.0.0.41?
+NCC_IMP = 5                      # the NCC's IMP (BBNIMP): the 3050's statistics reports go there
 # IMP number and host slot per host node
 HOSTS = {
     'v6':  dict(imp=V6_IMP,  host=V6_HOST),
     'bsd': dict(imp=BSD_IMP, host=BSD_HOST),
 }
-IMP_NAMES = {V6_IMP: 'imp1', BSD_IMP: 'imp2'}
+IMP_NAMES = {V6_IMP: 'imp1', BSD_IMP: 'imp2', NCC_IMP: 'imp5'}
+
+# modem links: (imp, line) <-> (imp, line)
+LINKS = [((V6_IMP, 1), (BSD_IMP, 1)),      # the V6's IMP <-> the 2.11BSD's IMP
+         ((BSD_IMP, 2), (NCC_IMP, 1))]     # the 2.11BSD's IMP <-> IMP 5 (the NCC)
 
 # UDP ports: 32xNN = IMP end of a host link, 33xNN = host end, 34xNN = modem line
 def p_imp_host(imp):  return 32000 + imp         # IMP's hiN link, local
 def p_host_imp(imp):  return 32000 + 100 + imp   # the host's 'imp' link, local
-def p_modem(imp):     return 32000 + 200 + imp   # IMP's miN link, local
+def p_modem(imp, line=1):                        # IMP's miN link, local
+    return 32000 + 200 + imp + 100 * (line - 1)
 
-ORDER = ['imp1', 'imp2', 'v6', 'bsd']
+ORDER = ['imp1', 'imp2', 'imp5', 'v6', 'bsd']
 
 
 def simh_binary(kind):
@@ -75,9 +88,8 @@ def simh_binary(kind):
 # --- ini generation ---------------------------------------------------------
 
 def imp_ini(name):
-    """simh script for one of the two H316 IMPs."""
+    """simh script for one of the H316 IMPs."""
     imp = {v: k for k, v in IMP_NAMES.items()}[name]
-    peer = BSD_IMP if imp == V6_IMP else V6_IMP
     o = ['; NCP-211BSD test bed -- %s: H316 IMP %d' % (name, imp),
          'do %s' % os.path.join(IMP_DIR, 'impconfig.simh'),
          'set imp num=%d' % imp,
@@ -101,9 +113,17 @@ def imp_ini(name):
             o.append('; 2.11BSD (if_imp) uses 96-bit leaders: H316 converts to the IMP\'s short leader')
             o.append('set hi%d convert' % idx)
         o.append('attach -u hi%d %d:127.0.0.1:%d' % (idx, p_imp_host(imp), p_host_imp(imp)))
-    o.append('; modem line 1 to IMP %d (its line 1)' % peer)
-    o.append('set mi1 enabled')
-    o.append('attach -u mi1 %d:127.0.0.1:%d' % (p_modem(imp), p_modem(peer)))
+    for (a, al), (b, bl) in LINKS:
+        if imp == a:
+            line, peer, pline = al, b, bl
+        elif imp == b:
+            line, peer, pline = bl, a, al
+        else:
+            continue
+        o.append('; modem line %d to IMP %d (its line %d)' % (line, peer, pline))
+        o.append('set mi%d enabled' % line)
+        o.append('attach -u mi%d %d:127.0.0.1:%d'
+                 % (line, p_modem(imp, line), p_modem(peer, pline)))
     if os.environ.get('TB_IMP_DEBUG'):
         o += ['set debug stderr', 'set hi1 debug=WARN;UDP;IO;MSG', 'set mi1 debug=WARN;UDP']
     o.append('; spare time: sleep in the background loop; 15M instr/sec')

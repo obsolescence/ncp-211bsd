@@ -2713,5 +2713,34 @@ IMP’s own statistics reports to the nonexistent NCC IMP 5, falling back to
 the other IMP; the V6 NCP driver rejects their fake-host leader — harmless,
 the 2.11BSD driver filters il_host ≥ 252.)</p>
 
+
+<h2>93. A third IMP — IMP 5, the NCC — and the V6 “HH Ldr format” spam stops <span class="date">1 Jan 2027</span></h2>
+
+<p>The V6 console streamed <code>#hhbad t=100 h=177751 l=0 s=0 p=0 bs=177703
+bc=40600</code> + <code>IMP:HH Ldr format</code> as soon as the 2.11BSD was
+up.  That is the 3050 IMP program’s own statistics report (the STAT fake
+host, RFC 218): its background loop (BACKST) addresses them to the NCC’s
+IMP — BBNIMP, IMP 5 — which did not exist here, so the fallback (BKWD1)
+picked the other up IMP and the report landed on its host: the V6, whose
+NCP driver takes the fake-host leader for a host-host leader, fails the
+<code>bsize == 8 &amp;&amp; bcnt &le; 120</code> check and prints the dump.
+(The 2.11BSD side was already quiet — its driver drops il_host &ge; 252.)</p>
+
+<p><b>Added: IMP 5.</b> A third H316 — <code>imp5</code>, IMP 5, no host —
+on a second modem line of IMP 41 (<code>mi2</code> of IMP 41 ↔
+<code>mi1</code> of IMP 5).  The IMPs’ routing then has a route to IMP 5, the
+reports go there and the V6 console is quiet: <code>run/v6/console.log</code>
+0 “hhbad” (2 before), cold start 97.7 s to ready, <code>./ncpc 1</code> →
+<code>login:</code> still works.  tb.py: <code>NCC_IMP = 5</code>,
+<code>IMP_NAMES</code>/<code>ORDER</code> gained <code>imp5</code>,
+<code>LINKS</code> (modem links as (imp, line) pairs; <code>p_modem(imp,
+line)</code>; line 2 uses ports 323xx).  No host on IMP 5: host slot 0
+stays free (“keep host 0 of IMP 5 free unless it is an NCC”).</p>
+
+<p><b>Exit hints in the view.</b> The bottom strip gained two lines on how
+to leave a telnet session: <code>./ncpc 1</code> — log out with ^D, then
+Ctrl-C closes the connection; <code>tn 41 1</code> — ^D logs out,
+Ctrl-\ quits tn.</p>
+
 </body>
 </html>

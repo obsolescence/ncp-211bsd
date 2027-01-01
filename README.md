@@ -27,8 +27,8 @@ workshop (sources, tools) is under [`development/`](development/).
 ## Quick start — the demo test bed
 
     make           # the two disk images (from obsolescence.dev) + the simulators
-    make start     # boot the Unix V6, the two H316 IMPs and the 2.11BSD;
-                   # two consoles side by side: Unix V6 left, 2.11BSD right
+    make start     # boot the Unix V6, the H316 IMPs (40, 41, and the NCC's 5)
+                   # and the 2.11BSD; two consoles: Unix V6 left, 2.11BSD right
     make stop      # shut it down again
 
 Needs `python3`, a C compiler and `make` — no tmux.
@@ -44,7 +44,7 @@ To rebuild the 2.11BSD disk image from the stock 2.11BSD disk:
 
 ## Test drive
 
-`make start` boots the four simulators (each on its own pty) and shows two
+`make start` boots the simulators (each on its own pty) and shows two
 live consoles side by side — left the **Unix V6** console, right the
 **2.11BSD** console — with the instructions in the strip at the bottom.
 The panes come up immediately: you watch both machines boot.  The line above
@@ -57,8 +57,8 @@ is up`):
 | `TAB` | switch the keyboard between the two consoles — the one that gets your typing is marked `(keyboard)` |
 | `Ctrl-Q` | stop the test bed and leave |
 
-The two IMPs (H316 IMP 40 and IMP 41) run behind the scenes; their consoles
-are not shown.  `make stop` / `make status` work from another terminal too.
+The H316 IMPs (IMP 40, IMP 41 and the NCC's IMP 5) run behind the scenes;
+their consoles are not shown.  `make stop` / `make status` work from another terminal too.
 (No tmux: the simulators run on ptys, the view is drawn by
 `development/work/testbed/tui.py`.)
 
@@ -167,10 +167,10 @@ copy in `development/work/bsd211-src/rc.local`).
 
 ### How `make start` brings the bed up
 
-`tui.run()` (`development/work/testbed/tui.py`) starts the four simulators
+`tui.run()` (`development/work/testbed/tui.py`) starts the simulators
 on ptys and does the cold start that used to be typed by hand:
 
-  1. imp1, imp2, v6, bsd start; the 2.11BSD boots (its `/etc/rc.local`
+  1. imp1, imp2, imp5, v6, bsd start; the 2.11BSD boots (its `/etc/rc.local`
      runs `/usr/src/netstart`: ifconfig imp0 + ncpd2, teld, ftpd)
   2. login root → `cd /usr/src`; the boot-time ifconfig brings imp0 up by
      itself — the console shows “imp0: interface reset” (the IMP answers

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ncp-211bsd test bed - the two-console view (`make start`), no tmux.
 
-Spawns the four simulators on PTYs (imp1, imp2, v6, bsd), runs the cold
+Spawns the simulators on PTYs (imp1, imp2, imp5, v6, bsd), runs the cold
 start (2.11BSD root login, V6 boot sequence) and then shows two live
 consoles side by side, with the instructions at the bottom:
 
@@ -95,7 +95,7 @@ class Screen:
         return '\n'.join(self.lines())
 
 
-# --- the bed: the four simulators, one pty each -------------------------------
+# --- the bed: the simulators, one pty each -----------------------------------
 
 class Node:
     def __init__(self, name):
@@ -283,7 +283,7 @@ def cold_start(bed, state):
 
 
 def run():
-    """Start the four simulators and show the two consoles at once: the cold
+    """Start the simulators and show the two consoles at once: the cold
     start runs inside the UI loop (generator cold_start), so the boot of
     both machines is visible while it happens."""
     tb.gen(verbose=False)
@@ -309,6 +309,8 @@ HINTS = [
     ' TAB = switch the keyboard between the consoles  |  Ctrl-Q = stop the test bed',
     ' 2.11BSD -> V6:   ./ncpc 1                  (login: root)',
     ' V6 -> 2.11BSD:   tn 41 1                   (login: root, Password: Secret99)',
+    ' exit telnet:  ./ncpc 1:  log out with ^D, then Ctrl-C closes the connection',
+    '               tn 41 1:   ^D logs out, Ctrl-\\ quits tn',
 ]
 
 
@@ -346,7 +348,7 @@ def _draw(scr, bed, focus, status=''):
 
 def ui(bed):
     scr = curses.initscr()
-    state = {'status': 'starting the four simulators (imp1 imp2 v6 bsd) ...'}
+    state = {'status': 'starting the simulators (imp1 imp2 imp5 v6 bsd) ...'}
     gen = None
     try:
         curses.noecho()

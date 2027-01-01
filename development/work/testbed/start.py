@@ -5,7 +5,7 @@
 
 The cold start (log §87, §91, §92):
 
-  1. the four simulators come up (imp1, imp2, v6, bsd), each on its own pty
+  1. the simulators come up (imp1, imp2, imp5, v6, bsd), each on its own pty
   2. the 2.11BSD boots (its /etc/rc.local starts ncpd2, teld, ftpd) and is
      logged in as root; its netstart ifconfig brings imp0 up by itself:
      the IMP answers the host NOOPs ("imp0: interface reset"), no IMP
