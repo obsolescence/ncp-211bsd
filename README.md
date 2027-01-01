@@ -36,7 +36,9 @@ The first `make` takes a few minutes (downloads ≈50 MB of disk images + the
 open-simh source, builds `pdp11-imp` and `h316`); later runs do nothing.
 `make start` copies the downloaded disk images to `run/<node>/` first and
 boots those copies, so every start begins from the same clean state (the
-`images/` files are never written).
+`images/` files are never written).  It also checks the `images/` files
+against `release/images.txt` (sha256) and downloads any that is missing or
+is not the posted one — `make start` always boots the clean disks.
 In the view: **TAB** switches the keyboard between the two consoles,
 **Ctrl-Q** stops the test bed.  The 2.11BSD console is in `/usr/src` as
 root — type `./ncpc 1` there → the V6 `login:`.

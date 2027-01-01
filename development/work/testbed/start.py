@@ -49,9 +49,6 @@ def die(msg):
 
 
 def main():
-    for f in ('bsd211.dsk', 'v6.dsk'):
-        if not os.path.exists(os.path.join(tb.IMAGES, f)):
-            die('disk image %s is missing - run `make` first.' % f)
     for kind in ('h316', 'pdp11'):
         try:
             tb.simh_binary(kind)

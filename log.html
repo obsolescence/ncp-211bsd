@@ -2792,11 +2792,14 @@ automatic reboot); dirty 66.5 s.</p>
 (<code>tb.fresh_image()</code>) before the simulators start; the .ini files
 attach the run/ copies.  <code>images/</code> is never written by a
 simulator — every start begins from the same downloaded, sha-checked
-image, no state, no fsck dirt, no corruption carried over.  setup.py now
-downloads an images/ file again when its sha256 no longer matches
-release/images.txt (before: "already present" + warning).  tb.py's
-tmux debugging launcher uses the run/ copy if there is one (an edited
-disk survives a down/up).</p>
+image, no state, no fsck dirt, no corruption carried over.  Before the
+copy, <code>tui.ensure_images()</code> checks the images/ files against
+release/images.txt and downloads any that is missing or is not the posted
+one (an old working disk left in images/), so make start always boots the
+clean disks.  setup.py downloads an images/ file again when its sha256 no
+longer matches release/images.txt (before: "already present" + warning).
+tb.py's tmux debugging launcher uses the run/ copy if there is one (an
+edited disk survives a down/up).</p>
 
 <p><b>V6 first; wait for imp0.</b>  cold_start order is now: V6 boot to its
 <code>#</code> prompt (~4 s), then the 2.11BSD login and the rest.  With the

@@ -302,10 +302,31 @@ def cold_start(bed, state):
     state['status'] = 'ready - the test bed is up'
 
 
+def ensure_images():
+    """`make start` always boots the clean, posted disk images.
+
+    The images/ files must be the downloads listed in release/images.txt
+    (their sha256).  If one is missing or differs - an older working disk
+    left in images/ - the posted image is downloaded first (setup.get_images).
+    """
+    import setup
+    for row in setup.read_manifest():
+        p = os.path.join(tb.IMAGES, row['file'])
+        if os.path.exists(p) and setup.sha256_file(p) == row['sha']:
+            continue
+        print('%s: %s - downloading the posted image again'
+              % (row['file'], 'missing' if not os.path.exists(p) else 'not the posted one'))
+        if not setup.get_images():
+            raise SystemExit('could not download the clean disk images '
+                             '(is obsolescence.dev reachable?)')
+        break
+
+
 def run():
     """Start the simulators and show the two consoles at once: the cold
     start runs inside the UI loop (generator cold_start), so the boot of
     both machines is visible while it happens."""
+    ensure_images()                    # the clean, posted disks (or fetch them)
     tb.gen(verbose=False)
     for name in tb.ORDER:              # fresh copies of the downloaded images
         tb.fresh_image(name)
