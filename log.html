@@ -539,7 +539,9 @@ message was accepted and delivered to host 0 on IMP 40. The V6 console shows
 <p>Conclusion: the host-IMP handshake works; the trick is that the IMP must run its
 init (3 NOPs + type 10) after the host is configured. Either restart the IMP after
 ifconfig, or add the PDP-10-style “ready change as flag-only datagram” to pdp11_imp.c.
-Next: the NCP layer on top of AF_IMPLINK.</p>
+Next: the NCP layer on top of AF_IMPLINK.  <b>(Correction, §91: the H316’s
+ready line is repeated once a second and our pdp11_imp.c reads it — the
+handshake completes at boot; no IMP restart is needed.)</b></p>
 
 
 <h2>17. AF_IMPLINK raw socket: two bugs — inet_addr's implicit int, and a missing -DIMP <span class="date">30 Dec 2026</span></h2>
@@ -2606,6 +2608,47 @@ arpanet-zoo in practice it does not cause issues (visitors log out properly
 and the V6 serves login after login), so we leave the V6 as it is for now;
 the possible V6-side fixes are the possibilities listed in §89 (timeout for
 the stuck state, freeing a stale socket on a new RFC, …), for later.</p>
+
+
+<h2>91. The IMP 41 restart is not needed: the H316 repeats its ready line (correction to §15–§16) <span class="date">31 Dec 2026</span></h2>
+
+<p><b>Correction to §15–§16.</b> We recorded there that the IMP's ready signal
+is a one-shot startup burst, so the host had to be configured first and the
+IMP restarted after it. That was wrong. The arpanet-zoo H316 patches make
+the IMP repeat its ready status: <code>h316-ready.patch</code> (5 Dec — once
+a second on every idle link), <code>h316-repeat.patch</code> (20 Dec — only
+between messages) and <code>h316-down.patch</code> (22 Dec — a no-ready
+datagram when it lets go of a host interface) — all in our
+<code>release/simh/h316-zoo.patch</code>, the tree the H316 binary comes
+from. On the host side <code>pdp11_imp.c: imp_udp_poll()</code> reads those
+flag-only datagrams and sets/clears <code>IMPIR</code> (the IMP-ready
+status bit). So the ready line is re-asserted all the time, not sent once.</p>
+
+<p><b>Measured — cold start, IMP 41 never restarted</b> (<code>tb.py up imp1
+imp2 bsd</code>, login, <code>cd /usr/src</code>): the console already shows
+<code>imp0: interface reset</code> in the netstart output (the boot-time
+<code>ifconfig imp0 10.0.0.41</code> → host NOOPs → the IMP answers its 3
+NOOPs + type 10); <code>ifconfig imp0</code> → <code>flags=1&lt;UP&gt;</code>,
+<code>inet 10.0.0.41</code>; <code>ping 10.0.0.40</code> → “No route to
+host” (EHOSTUNREACH at the host lookup, if_imp.c:565) and not “Network is
+down” (ENETDOWN, if_imp.c:473–474 — the <code>imp_state != IMPS_UP</code>
+check), i.e. the driver had got past its IMPS_UP check; then V6 boot,
+<code>./ncpc 1</code> → <code>login:</code>.  The handshake completes by
+itself at boot.</p>
+
+<p><b>start.py is now 3 steps</b> — simulators, 2.11BSD login, V6 boot.  The
+IMP 41 restart is gone; only if the boot-time “imp0: interface reset” line
+is missing does start.py fall back to restarting imp2 (the old behaviour).
+README.md (test bed recipe), release/README.md and the start.py docstring
+updated.</p>
+
+<p><b>Caveat, seen today:</b> after a cold start the first <code>./ncpc
+1</code> sometimes hangs for 45 s (<code>ncpd: dance timeout, session 0
+freed</code>) and returns to the prompt without the V6 answering; a later
+attempt gives <code>login:</code>.  It happened both without and with the
+old IMP 41 restart (a run with the restart did it too), so dropping the
+restart is not the cause — likely the §89 family (V6 side); not
+investigated further.</p>
 
 </body>
 </html>

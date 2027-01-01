@@ -3,16 +3,17 @@
 
     python3 development/work/testbed/start.py     (or: make start)
 
-The cold start (log §87):
+The cold start (log §87, §91):
 
   1. the four simulators come up (imp1, imp2, v6, bsd)
   2. the 2.11BSD boots (its /etc/rc.local starts ncpd2, teld, ftpd) and is
-     logged in as root
-  3. IMP 41 is restarted once; its startup NOOPs bring the 2.11BSD's imp0
-     up ("imp0: interface reset")
-  4. the Unix V6 boots and starts its NCP daemons (smalldaemon, ftpsvr,
+     logged in as root; its netstart ifconfig brings imp0 up by itself:
+     the IMP sees the host and answers its NOOPs ("imp0: interface reset"),
+     no IMP restart needed (if the line is missing, IMP 41 is restarted as
+     a fallback)
+  3. the Unix V6 boots and starts its NCP daemons (smalldaemon, ftpsvr,
      svrtel, srvrtelnet)
-  5. the tmux session is attached at the 2.11BSD console
+  4. the tmux session is attached at the 2.11BSD console
 
 At the 2.11BSD prompt:
 
@@ -86,11 +87,11 @@ def main():
         print('[%d:%02d] %s' % ((time.time() - t0) // 60, (time.time() - t0) % 60, s), flush=True)
 
     say('ncp-211bsd test bed - cold start')
-    say('1/4  starting the four simulators (imp1 imp2 v6 bsd) ...')
+    say('1/3  starting the four simulators (imp1 imp2 v6 bsd) ...')
     tb.gen(verbose=False)
     tb.up(['imp1', 'imp2', 'v6', 'bsd'])
 
-    say('2/4  2.11BSD: waiting for its login prompt ...')
+    say('2/3  2.11BSD: waiting for its login prompt ...')
     if tb.wait_for('bsd', r'login:', timeout=300) is None:
         die('the 2.11BSD never reached the login prompt - see `tb.py tail bsd`.')
     # a leftover simulator (an old test bed, an interrupted run) still holding
@@ -109,27 +110,29 @@ def main():
     say('     logged in as root')
     tb.send('bsd', 'cd /usr/src')
 
-    say('3/4  restarting IMP 41: its startup NOOPs bring imp0 up ...')
-    # (the console already shows one "imp0: interface reset" from the boot-time
-    #  ifconfig - wait for a NEW one, i.e. a higher occurrence count)
-    seen = tb.tail('bsd', 2000).count('imp0: interface reset')
-    tb.down(['imp2'])
-    tb.up(['imp2'])
-    end = time.time() + 180
-    got = False
-    while time.time() < end:
-        if tb.tail('bsd', 2000).count('imp0: interface reset') > seen:
-            got = True
-            break
-        time.sleep(0.5)
-    if not got:
-        say('     WARNING: no new "imp0: interface reset" seen - the IMP may be down; continuing.')
+    # imp0 comes up by itself: netstart's ifconfig sends the host NOOPs and
+    # the H316 answers with its 3 NOOPs + type 10 -> "imp0: interface reset"
+    # on the console (the H316 ready/status patches, log §91).  Only if that
+    # line is missing, fall back to restarting IMP 41.
+    if tb.tail('bsd', 2000).count('imp0: interface reset') == 0:
+        say('     no boot-time "imp0: interface reset" - restarting IMP 41 (fallback) ...')
+        tb.down(['imp2'])
+        tb.up(['imp2'])
+        end = time.time() + 180
+        got = False
+        while time.time() < end:
+            if tb.tail('bsd', 2000).count('imp0: interface reset') > 0:
+                got = True
+                break
+            time.sleep(0.5)
+        if not got:
+            say('     WARNING: no "imp0: interface reset" seen - the IMP may be down; continuing.')
 
     # the Unix V6 boots last, once the 2.11BSD is up on the net (its boot is
     # the long pole anyway).  The opposite order works too: a V6 booted
     # earlier just marks host 41 dead and picks it up when the 2.11BSD sends
     # its first message (hr_rfc -> hs_alive in the V6 daemon)
-    say('4/4  Unix V6: boot sequence ...')
+    say('3/3  Unix V6: boot sequence ...')
     tb.v6_boot()
     if not wait_v6_ready():
         say('     WARNING: the V6 svrtel did not report "Awaiting connection" - continuing')

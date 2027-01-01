@@ -181,8 +181,8 @@ copy in `development/work/bsd211-src/rc.local`).
 ```
 python3 development/work/testbed/tb.py up imp1 imp2 v6 bsd   # rc.local runs netstart (ncpd2+teld+ftpd)
 # on the 2.11BSD console: login: root  →  cd /usr/src
-python3 development/work/testbed/tb.py down imp2 && python3 development/work/testbed/tb.py up imp2
-#   wait for "imp0: interface reset" on the console (~20 s) - state UP
+#   imp0 is already up: the boot-time ifconfig made the IMP answer its NOOPs
+#   ("imp0: interface reset" on the console) - no IMP restart needed
 python3 development/work/testbed/tb.py v6boot                # V6: smalldaemon, ftpsvr, svrtel...
 # then on the 2.11BSD: ./ncpc 1   → login:
 ```
@@ -192,8 +192,11 @@ the net — the other order works too, the V6 then picks host 41 up from the
 2.11BSD's first message).
 
 Notes: `ifconfig imp0 10.0.0.41` alone does not set UP — a second
-`ifconfig imp0 up` does.  If `ping 10.0.0.40` says “Network is down”,
-`imp_state` is not `IMPS_UP` — restart imp2 (see above).  If `./ncpc 1`
+`ifconfig imp0 up` does.  At boot the IMP sends its 3 NOOPs + interface
+reset as soon as it sees the host (console: `imp0: interface reset`), so
+the state goes `IMPS_UP` by itself.  If that line is missing, or
+`ping 10.0.0.40` says “Network is down” (`imp_state` is not `IMPS_UP`) —
+restart imp2: `tb.py down imp2; tb.py up imp2` (~20 s).  If `./ncpc 1`
 stops answering (or the V6 says `No mem`), reboot the V6:
 `tb.py down v6; up v6; v6boot`.
 Before rebooting the 2.11BSD after a kernel build, wait for `make install`

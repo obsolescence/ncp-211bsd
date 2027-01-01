@@ -74,17 +74,20 @@ the four simulators run in tmux windows `imp1 imp2 v6 bsd` — Ctrl-b n cycles
 them, Ctrl-b d detaches, `tb.py console bsd` re-attaches.
 
 `make start` does the cold start for you (start.py): the four simulators come
-up, the 2.11BSD is logged in as root, IMP 41 is restarted once (its startup
-NOOPs bring the 2.11BSD's imp0 up), and the Unix V6 boots last.  Then the
-console is handed to you.  By hand, the same steps:
+up, the 2.11BSD is logged in as root — its boot-time ifconfig brings imp0 up
+by itself (the IMP answers the host NOOPs, "imp0: interface reset"; no IMP
+restart needed) — and the Unix V6 boots last.  Then the console is handed
+to you.  By hand, the same steps:
 
     cd ../development/work/testbed
     python3 tb.py up imp1 imp2 v6 bsd
     # on the 2.11BSD console: login: root
-    python3 tb.py down imp2 && python3 tb.py up imp2
-    #   wait for "imp0: interface reset" (~20 s) - imp_state UP
     python3 tb.py v6boot
     # on the 2.11BSD: cd /usr/src; ./ncpc 1   → login:
+
+If the console shows no "imp0: interface reset" after boot (imp0 not UP),
+restart IMP 41: `python3 tb.py down imp2 && python3 tb.py up imp2` and wait
+for the line (~20 s).
 
 The simulators come from open-simh (pinned commit + the patches in `simh/`);
 `setup.py` builds them into `../development/work/testbed/bin/` (`pdp11`,
