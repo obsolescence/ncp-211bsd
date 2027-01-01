@@ -2558,5 +2558,22 @@ socket — and a new ./ncpc 1 often then stalls after our ALL (ncpd2 log:
 stops).  Seen after a ^D-logout + Ctrl-C too (the reconnect worked once:
 login: in 2 s).  Not solved.</p>
 
+<h2>89. Where the reconnect stall stands — possibilities for a V6-side self-heal (for later) <span class="date">31 Dec 2026</span></h2>
+
+<p><em>State: the ncpc ^D logout is fixed (§88). Still open: after a connection is closed (CLS from the 2.11BSD side) the V6 daemon ends up in a state where the next ./ncpc 1 dance stalls after our ALL. These are ideas reasoned from the daemon source — nothing implemented, nothing decided.</em></p>
+
+<p><strong>The normal path on a remote CLS</strong> (nosc-files/ncpd/skt_oper.c): hr_cls → get_skt → cls_open (ss_open → ss_c2cw, kw_clean to the kernel); from ss_c2cw the way out is si_close from the kernel (file closed) → clo_c2cw: hw_cls (answer the peer) + free_skt.  The daemon has a socket timeout (stimeout(), STIMEOUT 20 s; kr_dcode ticks → skt_oper[si_timo][state]) — but the si_timo row has free_skt only for ss_clsw; all other states, ss_c2cw included, are so_ignr: a socket stuck there never ages out.  (h/param.h has NPTY 2; only ptyA has a node — v6 log §50.)</p>
+
+<p><strong>Possibilities, smallest first:</strong></p>
+<ol>
+<li><b>Timeout repair.</b> stimeout() when cls_open enters ss_c2cw + free_skt in the si_timo row for ss_c2cw (2 lines). A dead connection dies after 20 s; the next visitor (second, not first) gets through. Same convention as ss_clsw.</li>
+<li><b>Clean up on a new RFC.</b> In hr_rfc / get_skt: an RFC for a host+socket that already has a socket in a dead-ish state (ss_c2cw, ss_clsw, …) → free that socket, then match the RFC normally. "First visitor works"; more judgement calls about which states count as dead.</li>
+<li><b>"First call cleans, second connects".</b> On the first RFC that collides with a stuck socket: free it and refuse that RFC (RST/ERR); our ncpd2 gives up after its 45 s dance timeout, and the retry is a clean first attempt.</li>
+<li><b>si_dead</b> (host died) already frees sockets in most states (so_ut1/so_ut2/free_skt) but is per-host and kills live sockets of that host as well — right only if the IMP really reports the host down.  Not our case.</li>
+<li><b>svrtel level</b> — no help: it just re-opens /dev/net/anyhost ("Open failure." on EDAEIO) and owns no socket; the stale socket is the daemon's.</li>
+</ol>
+
+<p><strong>Caveat before writing anything:</strong> not yet certain the stuck socket is in ss_c2cw.  Two observations don't fit the simple story: after our ALL the daemon sends nothing at all (not even an ERR — hr_all would hw_err on a non-ss_open match), and one reconnect did succeed once.  First step: reproduce the stall and read sockets[] in the live V6 (simh examine, as §44 did for proc[]/pty[]) to see which state/host/link the stale socket holds, and whether the missing link is the kernel's si_close.  Then option 1 (if a timeout state) or 2/3.</p>
+
 </body>
 </html>
