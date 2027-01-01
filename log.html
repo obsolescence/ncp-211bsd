@@ -2650,5 +2650,50 @@ old IMP 41 restart (a run with the restart did it too), so dropping the
 restart is not the cause — likely the §89 family (V6 side); not
 investigated further.</p>
 
+
+<h2>92. Two consoles side by side, no tmux: <code>make start</code> opens a two-pane view (tui.py) <span class="date">1 Jan 2027</span></h2>
+
+<p><b>Why.</b> tmux confused newcomers: four windows, the Ctrl-b prefix,
+attaching and detaching.  The demo really needs two things only — the Unix
+V6 console and the 2.11BSD console — and two keys.</p>
+
+<p><b>tui.py</b> (<code>development/work/testbed/tui.py</code>, stdlib only:
+curses, pty, select): the four simulators are spawned on their own PTYs
+instead of tmux windows — the same pdp11-imp / h316 binaries and node
+<code>.ini</code> files — their output is decoded into a tiny screen model
+(CR/LF/BS, CSI escapes skipped) and painted with curses: left pane Unix V6,
+right pane 2.11BSD, plus a strip at the bottom:</p>
+
+<pre>
+ TAB = switch the keyboard between the consoles  |  Ctrl-Q = stop the test bed
+ 2.11BSD -&gt; V6:   ./ncpc 1                  (login: root)
+ V6 -&gt; 2.11BSD:   tn 41 1                   (login: root, Password: Secret99)
+</pre>
+
+<p>TAB switches which console gets the keyboard (its title bar shows
+<code>(keyboard)</code> in reverse video); Ctrl-Q stops the test bed and
+leaves (curses restores the terminal).  Every other keystroke (Ctrl-C,
+Ctrl-D, backspace, …) is written to the active PTY as-is, so the guest sees
+an ordinary terminal — its own echo comes back through the screen.</p>
+
+<p>The cold start runs the same steps as before, on the screen text instead
+of tmux panes: wait for <code>login:</code> on the 2.11BSD console, root +
+password, <code>cd /usr/src</code>; the boot-time “imp0: interface reset”
+check with the IMP 41 restart as fallback; the V6 boot sequence
+(<code>rlnew</code>, root, smalldaemon, ftpsvr, svrtel, srvrtelnet — the
+“Daemon process number” read from <code>console.log</code>, which the bed
+keeps writing to <code>run/&lt;node&gt;/console.log</code>).</p>
+
+<p><b>stop / status.</b> The bed records the simulator pids in
+<code>run/&lt;node&gt;/pid</code>; <code>make stop</code> and
+<code>make status</code> now call <code>tui.py stop|status</code> (the old
+tmux launcher <code>tb.py</code> is still there for hands-on debugging).</p>
+
+<p><b>Tested</b> in a pty harness, on a spare UDP port set (a parallel
+tmux-based bed at <code>/tmp/ncp-211bsd</code> held the standard ports):
+cold start 1:25 to the view; TAB → type <code>ls</code> on the V6 console →
+answer comes back; Ctrl-Q → “stopped”, exit 0, all four simulators gone;
+<code>make status</code> shows stopped.</p>
+
 </body>
 </html>

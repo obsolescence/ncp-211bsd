@@ -6,11 +6,12 @@ next to a Unix V6 "Network Unix" host.
 ## Quick start
 
     make           # the disk images (obsolescence.dev) + the simulators
-    make start     # boot the V6, the two IMPs and the 2.11BSD;
-                   # lands you logged in at the 2.11BSD console
+    make start     # boot the V6, the two IMPs and the 2.11BSD; shows the
+                   # Unix V6 console (left) and the 2.11BSD console (right)
     make stop      # shut it down again
 
-Needs `python3`, `tmux` (`sudo apt install tmux`), a C compiler and `make`.
+Needs `python3`, a C compiler and `make` — no tmux.  In the view: **TAB**
+switches the keyboard between the two consoles, **Ctrl-Q** stops the test bed.
 The first `make` downloads ~50 MB (disk images) and the open-simh source and
 builds two simulators — a few minutes.  Later `make` runs do nothing.
 
@@ -54,7 +55,7 @@ Accounts: `root`, password `Secret99` (on the 2.11BSD console).
 `/etc/rc.local` runs `/usr/src/netstart` at boot: `ifconfig imp0 10.0.0.41`
 and starts `ncpd2`, `teld`, `ftpd`.
 
-The step-by-step walkthrough — tmux keys, telnet / FTP / mail examples in
+The step-by-step walkthrough — the TAB / Ctrl-Q keys, telnet / FTP / mail examples in
 both directions, and how to exit the telnet client again — is the main
 README's **Test drive** section:
 [../README.md#test-drive](../README.md#test-drive).  In short, from the
@@ -69,25 +70,18 @@ README's **Test drive** section:
 ## The test bed
 
 The test bed puts a Unix V6 host (#40) and the 2.11BSD host (#41) behind two
-simulated H316 IMPs on this machine (UDP loopback), driven by `tb.py`:
-the four simulators run in tmux windows `imp1 imp2 v6 bsd` — Ctrl-b n cycles
-them, Ctrl-b d detaches, `tb.py console bsd` re-attaches.
+simulated H316 IMPs on this machine (UDP loopback).
 
-`make start` does the cold start for you (start.py): the four simulators come
-up, the 2.11BSD is logged in as root — its boot-time ifconfig brings imp0 up
-by itself (the IMP answers the host NOOPs, "imp0: interface reset"; no IMP
-restart needed) — and the Unix V6 boots last.  Then the console is handed
-to you.  By hand, the same steps:
-
-    cd ../development/work/testbed
-    python3 tb.py up imp1 imp2 v6 bsd
-    # on the 2.11BSD console: login: root
-    python3 tb.py v6boot
-    # on the 2.11BSD: cd /usr/src; ./ncpc 1   → login:
+`make start` does the cold start for you (start.py → tui.py): the four
+simulators come up on ptys, the 2.11BSD is logged in as root — its boot-time
+ifconfig brings imp0 up by itself (the IMP answers the host NOOPs, "imp0:
+interface reset"; no IMP restart needed) — and the Unix V6 boots last.
+Then the two consoles are shown side by side: Unix V6 left, 2.11BSD right.
+**TAB** switches the keyboard between them, **Ctrl-Q** stops the test bed
+(`make stop` / `make status` work from another terminal too).  No tmux.
 
 If the console shows no "imp0: interface reset" after boot (imp0 not UP),
-restart IMP 41: `python3 tb.py down imp2 && python3 tb.py up imp2` and wait
-for the line (~20 s).
+start again: `make stop; make start`.
 
 The simulators come from open-simh (pinned commit + the patches in `simh/`);
 `setup.py` builds them into `../development/work/testbed/bin/` (`pdp11`,

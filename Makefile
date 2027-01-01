@@ -4,12 +4,14 @@
 #                 obsolescence.dev/pidp11/) and build the simulators
 #                 (open-simh + the ACC LH-DH/11 IMP device + the H316 IMP)
 #   make start    boot the Unix V6, the two H316 IMPs and the 2.11BSD,
-#                 log in to the 2.11BSD and attach its console (tmux)
+#                 log in to the 2.11BSD and show the two consoles
+#                 side by side (Unix V6 left, 2.11BSD right; TAB switches
+#                 the keyboard, Ctrl-Q stops the test bed)
 #   make stop     shut the test bed down
 #   make status   what is running
 #
-# Requirements: python3, tmux (needed for `make start`), a C compiler and
-# make (for the simulator build on the first `make`).
+# Requirements: python3, a C compiler and make (for the simulator build on
+# the first `make`).  No tmux needed.
 #
 # Everything lands in development/work/testbed/:
 #   images/  the disk images (bsd211.dsk, v6.dsk)
@@ -27,7 +29,7 @@ start:
 	@python3 development/work/testbed/start.py
 
 stop:
-	@python3 development/work/testbed/tb.py down imp1 imp2 v6 bsd
+	@python3 development/work/testbed/tui.py stop
 
 status:
-	@python3 development/work/testbed/tb.py status
+	@python3 development/work/testbed/tui.py status
