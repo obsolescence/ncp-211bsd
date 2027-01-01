@@ -46,7 +46,11 @@ To rebuild the 2.11BSD disk image from the stock 2.11BSD disk:
 
 `make start` boots the four simulators (each on its own pty) and shows two
 live consoles side by side — left the **Unix V6** console, right the
-**2.11BSD** console — with the instructions in the strip at the bottom:
+**2.11BSD** console — with the instructions in the strip at the bottom.
+The panes come up immediately: you watch both machines boot.  The line above
+the instructions says what the script is doing (`2.11BSD boot: waiting for
+its login prompt ...`, `Unix V6: boot sequence ...`, `ready - the test bed
+is up`):
 
 | key | action |
 |-----|--------|

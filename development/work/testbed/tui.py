@@ -196,99 +196,111 @@ class Bed:
             return ''
 
 
-# --- the cold start (what start.py did with tmux) -----------------------------
+# --- the cold start (a generator: the UI loop advances it) ---------------------
 
-def _wait(bed, name, pattern, timeout=60):
+class ColdStartError(Exception):
+    pass
+
+
+def _wait(bed, name, pattern, timeout):
+    """Generator: yield until PATTERN is on the named console, or timeout."""
     rx = re.compile(pattern)
     end = time.time() + timeout
-    while time.time() < end:
-        bed.pump(0.1)
+    while True:
         if rx.search(bed.text(name)):
             return True
-    return False
+        if time.time() >= end:
+            return False
+        yield
 
 
-def _wait_log(bed, name, needle, n0, timeout=120):
-    """Wait until console.log has more than n0 occurrences of needle."""
+def _wait_log(bed, name, needle, n0, timeout):
+    """Generator: yield until console.log has more than n0 occurrences."""
     end = time.time() + timeout
-    while time.time() < end:
-        bed.pump(0.1)
+    while True:
         if bed.logtext(name).count(needle) > n0:
             return True
-    return False
+        if time.time() >= end:
+            return False
+        yield
 
 
-def _die(msg):
-    print()
-    print(msg)
-    raise SystemExit(1)
+def _pause(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        yield
+
+
+def cold_start(bed, state):
+    """The automated cold start as a generator.
+
+    It yields while it waits; the UI loop advances it (next()), so the two
+    consoles are on screen from the first second - the boot is visible.
+    """
+    state['status'] = '2.11BSD boot: waiting for its login prompt ...'
+    if not (yield from _wait(bed, 'bsd', r'login:', 300)):
+        raise ColdStartError('the 2.11BSD never reached the login prompt')
+    bed.send('bsd', 'root\r')
+    state['status'] = '2.11BSD: logging in as root ...'
+    if not (yield from _wait(bed, 'bsd', r'Password:', 60)):
+        raise ColdStartError('no Password: prompt on the 2.11BSD console')
+    bed.send('bsd', ROOT_PASSWORD + '\r')
+    if not (yield from _wait(bed, 'bsd', r'(?m)^#\s*$', 120)):
+        raise ColdStartError('the 2.11BSD root login did not succeed')
+    bed.send('bsd', 'cd /usr/src\r')
+    yield from _pause(0.5)
+
+    # imp0 comes up by itself at boot: netstart's ifconfig sends the
+    # host NOOPs and the H316 answers with its 3 NOOPs + type 10
+    # ("imp0: interface reset").  Only if that line is missing, fall
+    # back to restarting IMP 41 (the old behaviour).
+    if 'imp0: interface reset' not in bed.logtext('bsd'):
+        state['status'] = 'no boot-time "imp0: interface reset" - restarting IMP 41 (fallback) ...'
+        n0 = bed.logtext('bsd').count('imp0: interface reset')
+        bed.restart('imp2')
+        if not (yield from _wait_log(bed, 'bsd', 'imp0: interface reset', n0, 180)):
+            state['status'] = 'WARNING: no "imp0: interface reset" seen - the IMP may be down; continuing'
+
+    state['status'] = 'Unix V6: boot sequence ...'
+    if not (yield from _wait(bed, 'v6', r'!', 120)):
+        raise ColdStartError('the V6 never showed its boot prompt')
+    bed.send('v6', 'rlnew\r')
+    if not (yield from _wait(bed, 'v6', r'login:', 120)):
+        raise ColdStartError('the V6 never reached the login prompt')
+    bed.send('v6', 'root\r')
+    if not (yield from _wait(bed, 'v6', r'(?m)^#\s*$', 60)):
+        raise ColdStartError('the V6 root login did not succeed')
+    bed.send('v6', '/usr/net/etc/smalldaemon &\r')
+    n0 = bed.logtext('v6').count('Daemon process number')
+    yield from _wait_log(bed, 'v6', 'Daemon process number', n0, 120)
+    bed.send('v6', '/usr/net/etc/ftpsvr &\r')
+    bed.send('v6', '/usr/net/etc/svrtel &\r')
+    bed.send('v6', '/usr/net/etc/srvrtelnet &\r')
+    yield from _pause(1)
+    if not (yield from _wait(bed, 'v6', r'Awaiting connection', 60)):
+        state['status'] = 'WARNING: the V6 svrtel did not report "Awaiting connection" - continuing'
+    state['status'] = 'ready - the test bed is up'
 
 
 def run():
-    t0 = time.time()
-
-    def say(s):
-        print('[%d:%02d] %s' % ((time.time() - t0) // 60,
-                                (time.time() - t0) % 60, s), flush=True)
-
-    say('ncp-211bsd test bed - cold start')
-    say('1/3  starting the four simulators (imp1 imp2 v6 bsd) ...')
+    """Start the four simulators and show the two consoles at once: the cold
+    start runs inside the UI loop (generator cold_start), so the boot of
+    both machines is visible while it happens."""
     tb.gen(verbose=False)
     bed = Bed()
     try:
         for name in tb.ORDER:
             bed.start(name)
             time.sleep(0.4)
-
-        say('2/3  2.11BSD: waiting for its login prompt ...')
-        if not _wait(bed, 'bsd', r'login:', 300):
-            _die('the 2.11BSD never reached the login prompt')
-        bed.send('bsd', 'root\r')
-        if not _wait(bed, 'bsd', r'Password:', 60):
-            _die('no Password: prompt on the 2.11BSD console')
-        bed.send('bsd', ROOT_PASSWORD + '\r')
-        if not _wait(bed, 'bsd', r'(?m)^#\s*$', 120):
-            _die('the 2.11BSD root login did not succeed')
-        say('     logged in as root')
-        bed.send('bsd', 'cd /usr/src\r')
-        time.sleep(0.5)
-
-        # imp0 comes up by itself at boot: netstart's ifconfig sends the
-        # host NOOPs and the H316 answers with its 3 NOOPs + type 10
-        # ("imp0: interface reset").  Only if that line is missing, fall
-        # back to restarting IMP 41 (the old behaviour).
-        if 'imp0: interface reset' not in bed.logtext('bsd'):
-            say('     no boot-time "imp0: interface reset" - restarting IMP 41 (fallback) ...')
-            bed.restart('imp2')
-            if not _wait_log(bed, 'bsd', 'imp0: interface reset', 0, 180):
-                say('     WARNING: no "imp0: interface reset" seen - the IMP may be down; continuing.')
-
-        say('3/3  Unix V6: boot sequence ...')
-        if not _wait(bed, 'v6', r'!', 120):
-            _die('the V6 never showed its boot prompt')
-        bed.send('v6', 'rlnew\r')
-        if not _wait(bed, 'v6', r'login:', 120):
-            _die('the V6 never reached the login prompt')
-        bed.send('v6', 'root\r')
-        if not _wait(bed, 'v6', r'(?m)^#\s*$', 60):
-            _die('the V6 root login did not succeed')
-        bed.send('v6', '/usr/net/etc/smalldaemon &\r')
-        n0 = bed.logtext('v6').count('Daemon process number')
-        _wait_log(bed, 'v6', 'Daemon process number', n0, 120)
-        bed.send('v6', '/usr/net/etc/ftpsvr &\r')
-        bed.send('v6', '/usr/net/etc/svrtel &\r')
-        bed.send('v6', '/usr/net/etc/srvrtelnet &\r')
-        time.sleep(1)
-        if not _wait(bed, 'v6', r'Awaiting connection', 60):
-            say('     WARNING: the V6 svrtel did not report "Awaiting connection" - continuing')
-
-        say('')
-        say('the test bed is up: Unix V6 (left), 2.11BSD (right)')
-        say('TAB switches the keyboard, Ctrl-Q stops the test bed')
-        ui(bed)
+        try:
+            ui(bed)
+        except ColdStartError as e:
+            print()
+            print('ERROR: %s' % e)
+            sys.exit(1)
     finally:
         bed.stop_all()
-    say('stopped')
+    print('stopped')
 
 
 # --- the two-pane view --------------------------------------------------------
@@ -300,10 +312,10 @@ HINTS = [
 ]
 
 
-def _draw(scr, bed, focus):
+def _draw(scr, bed, focus, status=''):
     h, w = scr.getmaxyx()
     scr.erase()
-    nh = h - len(HINTS) - 1                    # pane area (incl. title line)
+    nh = h - len(HINTS) - 2                    # pane area (incl. title line)
     if nh < 3:
         scr.addstr(0, 0, 'terminal too small - enlarge the window')
         scr.refresh()
@@ -321,24 +333,32 @@ def _draw(scr, bed, focus):
         for r, line in enumerate(n.screen.lines()[:nh - 1]):
             if line:
                 scr.addnstr(1 + r, x0, line, pw - 1)
-    sep = '-' * (w - 1)
-    scr.addnstr(nh, 0, sep, w - 1)
+    scr.addnstr(nh, 0, '-' * (w - 1), w - 1)
+    scr.addnstr(nh + 1, 0, (' ' + status)[:w - 1], w - 1, curses.A_BOLD)
     for i, text in enumerate(HINTS):
-        scr.addnstr(nh + 1 + i, 0, text[:w - 1], w - 1)
+        scr.addnstr(nh + 2 + i, 0, text[:w - 1], w - 1)
     scr.refresh()
 
 
 def ui(bed):
     scr = curses.initscr()
+    state = {'status': 'starting the four simulators (imp1 imp2 v6 bsd) ...'}
+    gen = None
     try:
         curses.noecho()
         curses.raw()
         scr.keypad(True)
         scr.timeout(100)
         focus = 'bsd'
+        gen = cold_start(bed, state)
         while True:
             bed.pump(0.02)
-            _draw(scr, bed, focus)
+            _draw(scr, bed, focus, state['status'])
+            if gen is not None:
+                try:
+                    next(gen)
+                except StopIteration:
+                    gen = None
             ch = scr.getch()
             if ch == -1:
                 continue

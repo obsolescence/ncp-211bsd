@@ -2695,5 +2695,15 @@ cold start 1:25 to the view; TAB → type <code>ls</code> on the V6 console →
 answer comes back; Ctrl-Q → “stopped”, exit 0, all four simulators gone;
 <code>make status</code> shows stopped.</p>
 
+<p><b>Update:</b> the view now comes up at once, right after the four
+simulators are spawned, instead of after the cold start — both boot
+processes are watched live.  The cold start became a generator
+(<code>cold_start</code>) that the UI loop advances (<code>next(gen)</code>)
+while it draws the panes and reads the keyboard; a status line above the
+hints says what the script is doing (“2.11BSD boot: waiting for its login
+prompt ...”, “Unix V6: boot sequence ...”, “ready - the test bed is up”).
+Measured in the pty harness: view up 1.7 s after start, ready at 92 s,
+TAB → <code>ls</code> → Ctrl-Q → exit 0.</p>
+
 </body>
 </html>
